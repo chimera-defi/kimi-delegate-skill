@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Tests for detect_bypass.py."""
+
 from __future__ import annotations
 
 import json
@@ -42,7 +43,9 @@ def test_parse_bypasses_claude_skips_wrapped_calls(tmp_path: Path) -> None:
                     {
                         "type": "tool_use",
                         "name": "Bash",
-                        "input": {"command": "./skills/kimi-delegate/scripts/delegate.py --task 'summarize'"},
+                        "input": {
+                            "command": "./skills/kimi-delegate/scripts/delegate.py --task 'summarize'"
+                        },
                     }
                 ]
             },
@@ -54,7 +57,9 @@ def test_parse_bypasses_claude_skips_wrapped_calls(tmp_path: Path) -> None:
                     {
                         "type": "tool_use",
                         "name": "Bash",
-                        "input": {"command": "pi --provider kimi-coding --model k2p6 --print 'hello'"},
+                        "input": {
+                            "command": "pi --provider kimi-coding --model k2p6 --print 'hello'"
+                        },
                     }
                 ]
             },
@@ -72,11 +77,15 @@ def test_parse_bypasses_claude_skips_wrapped_calls(tmp_path: Path) -> None:
             },
         },
     ]
-    session.write_text("\n".join(json.dumps(line) for line in lines) + "\n", encoding="utf-8")
+    session.write_text(
+        "\n".join(json.dumps(line) for line in lines) + "\n", encoding="utf-8"
+    )
 
     hits = mod.parse_bypasses_claude(session)
     assert len(hits) == 1
-    assert hits[0]["command"] == "pi --provider kimi-coding --model k2p6 --print 'hello'"
+    assert (
+        hits[0]["command"] == "pi --provider kimi-coding --model k2p6 --print 'hello'"
+    )
 
 
 def test_nudge_report_when_clean() -> None:
@@ -148,12 +157,16 @@ def test_parse_bypasses_codex_detects_raw_kimi(tmp_path: Path) -> None:
                 "type": "function_call",
                 "name": "exec_command",
                 "arguments": json.dumps(
-                    {"cmd": "./skills/kimi-delegate/scripts/delegate.py --task 'summarize'"}
+                    {
+                        "cmd": "./skills/kimi-delegate/scripts/delegate.py --task 'summarize'"
+                    }
                 ),
             },
         },
     ]
-    session.write_text("\n".join(json.dumps(line) for line in lines) + "\n", encoding="utf-8")
+    session.write_text(
+        "\n".join(json.dumps(line) for line in lines) + "\n", encoding="utf-8"
+    )
 
     hits = mod.parse_bypasses_codex(session)
     assert len(hits) == 1
@@ -179,7 +192,9 @@ def test_parse_bypasses_codex_ignores_machine_protocol_calls(tmp_path: Path) -> 
             },
         }
     ]
-    session.write_text("\n".join(json.dumps(line) for line in lines) + "\n", encoding="utf-8")
+    session.write_text(
+        "\n".join(json.dumps(line) for line in lines) + "\n", encoding="utf-8"
+    )
 
     hits = mod.parse_bypasses_codex(session)
     assert hits == []
@@ -197,12 +212,16 @@ def test_parse_bypasses_codex_ignores_quoted_pattern_mentions(tmp_path: Path) ->
                 "type": "function_call",
                 "name": "exec_command",
                 "arguments": json.dumps(
-                    {"cmd": "rg -n \"pi --provider kimi-coding|pi-kimi-subagent\" scripts -S"}
+                    {
+                        "cmd": 'rg -n "pi --provider kimi-coding|pi-kimi-subagent" scripts -S'
+                    }
                 ),
             },
         }
     ]
-    session.write_text("\n".join(json.dumps(line) for line in lines) + "\n", encoding="utf-8")
+    session.write_text(
+        "\n".join(json.dumps(line) for line in lines) + "\n", encoding="utf-8"
+    )
 
     hits = mod.parse_bypasses_codex(session)
     assert hits == []
@@ -220,18 +239,24 @@ def test_parse_bypasses_codex_ignores_help_probe_commands(tmp_path: Path) -> Non
                 "type": "function_call",
                 "name": "exec_command",
                 "arguments": json.dumps(
-                    {"cmd": "command -v pi-kimi-subagent && pi-kimi-subagent --help | sed -n '1,120p'"}
+                    {
+                        "cmd": "command -v pi-kimi-subagent && pi-kimi-subagent --help | sed -n '1,120p'"
+                    }
                 ),
             },
         }
     ]
-    session.write_text("\n".join(json.dumps(line) for line in lines) + "\n", encoding="utf-8")
+    session.write_text(
+        "\n".join(json.dumps(line) for line in lines) + "\n", encoding="utf-8"
+    )
 
     hits = mod.parse_bypasses_codex(session)
     assert hits == []
 
 
-def test_parse_bypasses_claude_ignores_git_commit_message_literals(tmp_path: Path) -> None:
+def test_parse_bypasses_claude_ignores_git_commit_message_literals(
+    tmp_path: Path,
+) -> None:
     root = Path(__file__).resolve().parents[2]
     mod = load_module(root / "scripts" / "detect_bypass.py")
 
@@ -245,20 +270,24 @@ def test_parse_bypasses_claude_ignores_git_commit_message_literals(tmp_path: Pat
                         "type": "tool_use",
                         "name": "Bash",
                         "input": {
-                            "command": "git commit -m \"note: avoid direct pi --provider kimi-coding calls\""
+                            "command": 'git commit -m "note: avoid direct pi --provider kimi-coding calls"'
                         },
                     }
                 ]
             },
         }
     ]
-    session.write_text("\n".join(json.dumps(line) for line in lines) + "\n", encoding="utf-8")
+    session.write_text(
+        "\n".join(json.dumps(line) for line in lines) + "\n", encoding="utf-8"
+    )
 
     hits = mod.parse_bypasses_claude(session)
     assert hits == []
 
 
-def test_detect_bypasses_repo_filter_ignores_unattributed_codex_hits(tmp_path: Path) -> None:
+def test_detect_bypasses_repo_filter_ignores_unattributed_codex_hits(
+    tmp_path: Path,
+) -> None:
     root = Path(__file__).resolve().parents[2]
     mod = load_module(root / "scripts" / "detect_bypass.py")
 
@@ -280,16 +309,25 @@ def test_detect_bypasses_repo_filter_ignores_unattributed_codex_hits(tmp_path: P
 
     with mock.patch.object(mod, "iter_workspace_repos", return_value=[repo]):
         with mock.patch.object(mod, "iter_session_files", return_value=[]):
-            with mock.patch.object(mod, "iter_codex_session_files", return_value=[fake_session]):
-                with mock.patch.object(mod, "parse_bypasses_codex", return_value=fake_hits):
-                    report_filtered = mod.detect_bypasses(workspace, days=7, repo_filter=repo)
-                    report_unfiltered = mod.detect_bypasses(workspace, days=7, repo_filter=None)
+            with mock.patch.object(
+                mod, "iter_codex_session_files", return_value=[fake_session]
+            ):
+                with mock.patch.object(
+                    mod, "parse_bypasses_codex", return_value=fake_hits
+                ):
+                    report_filtered = mod.detect_bypasses(
+                        workspace, days=7, repo_filter=repo
+                    )
+                    report_unfiltered = mod.detect_bypasses(
+                        workspace, days=7, repo_filter=None
+                    )
 
     assert report_filtered["total_raw_kimi_calls"] == 0
     assert report_unfiltered["total_raw_kimi_calls"] == 1
 
 
 # ── is_machine_protocol_call ──────────────────────────────────────────────────
+
 
 class TestIsMachineProtocolCall:
     def test_mode_json_flag_is_machine_call(self) -> None:
@@ -302,7 +340,10 @@ class TestIsMachineProtocolCall:
         assert is_machine_protocol_call("pi --session=abc123 --task foo") is True
 
     def test_plain_pi_command_is_not_machine_call(self) -> None:
-        assert is_machine_protocol_call("pi --provider kimi-coding --task do something") is False
+        assert (
+            is_machine_protocol_call("pi --provider kimi-coding --task do something")
+            is False
+        )
 
     def test_empty_string_is_not_machine_call(self) -> None:
         assert is_machine_protocol_call("") is False
@@ -310,29 +351,36 @@ class TestIsMachineProtocolCall:
 
 # ── is_false_positive_command ─────────────────────────────────────────────────
 
+
 class TestIsFalsePositiveCommand:
-    @pytest.mark.parametrize("cmd", [
-        "rg pi-kimi-subagent scripts/",
-        "grep -r pi-kimi-subagent .",
-        "git commit -m 'feat: add kimi support'",
-        "git log --oneline",
-        "git show HEAD",
-        "git diff HEAD~1",
-        "git add scripts/delegate.py",
-        "python3 -c \"import detect_bypass\"",
-        "pi-kimi-subagent --help",
-        "pi --provider kimi-coding --help",
-        "command -v pi",
-        "command -v pi-kimi-subagent",
-    ])
+    @pytest.mark.parametrize(
+        "cmd",
+        [
+            "rg pi-kimi-subagent scripts/",
+            "grep -r pi-kimi-subagent .",
+            "git commit -m 'feat: add kimi support'",
+            "git log --oneline",
+            "git show HEAD",
+            "git diff HEAD~1",
+            "git add scripts/delegate.py",
+            'python3 -c "import detect_bypass"',
+            "pi-kimi-subagent --help",
+            "pi --provider kimi-coding --help",
+            "command -v pi",
+            "command -v pi-kimi-subagent",
+        ],
+    )
     def test_known_false_positive_commands(self, cmd: str) -> None:
         assert is_false_positive_command(cmd) is True
 
-    @pytest.mark.parametrize("cmd", [
-        "pi-kimi-subagent --task 'do something'",
-        "pi --provider kimi-coding --task 'summarize'",
-        "./skills/kimi-delegate/scripts/delegate.py --task foo",
-    ])
+    @pytest.mark.parametrize(
+        "cmd",
+        [
+            "pi-kimi-subagent --task 'do something'",
+            "pi --provider kimi-coding --task 'summarize'",
+            "./skills/kimi-delegate/scripts/delegate.py --task foo",
+        ],
+    )
     def test_real_invocation_is_not_false_positive(self, cmd: str) -> None:
         assert is_false_positive_command(cmd) is False
 
@@ -341,6 +389,7 @@ class TestIsFalsePositiveCommand:
 
 
 # ── extract_task_from_raw ─────────────────────────────────────────────────────
+
 
 class TestExtractTaskFromRaw:
     def test_extracts_from_print_flag_double_quotes(self) -> None:
@@ -365,28 +414,36 @@ class TestExtractTaskFromRaw:
 
 # ── KIMI_SUBAGENT_RE pattern ──────────────────────────────────────────────────
 
+
 class TestKimiSubagentRe:
-    @pytest.mark.parametrize("cmd", [
-        "pi-kimi-subagent --task do something",
-        "pi --provider kimi-coding --task foo",
-        "&& pi-kimi-subagent --task bar",
-        "|| pi --provider kimi-coding --task baz",
-        "sudo pi-kimi-subagent --task qux",
-    ])
+    @pytest.mark.parametrize(
+        "cmd",
+        [
+            "pi-kimi-subagent --task do something",
+            "pi --provider kimi-coding --task foo",
+            "&& pi-kimi-subagent --task bar",
+            "|| pi --provider kimi-coding --task baz",
+            "sudo pi-kimi-subagent --task qux",
+        ],
+    )
     def test_matches_raw_kimi_invocations(self, cmd: str) -> None:
         assert KIMI_SUBAGENT_RE.search(cmd) is not None
 
-    @pytest.mark.parametrize("cmd", [
-        "rg pi-kimi-subagent",
-        "grep pi-kimi-subagent scripts/",
-        "cat pi-kimi-subagent",
-        "./skills/kimi-delegate/scripts/delegate.py",
-    ])
+    @pytest.mark.parametrize(
+        "cmd",
+        [
+            "rg pi-kimi-subagent",
+            "grep pi-kimi-subagent scripts/",
+            "cat pi-kimi-subagent",
+            "./skills/kimi-delegate/scripts/delegate.py",
+        ],
+    )
     def test_does_not_match_search_or_read_commands(self, cmd: str) -> None:
         assert KIMI_SUBAGENT_RE.search(cmd) is None
 
 
 # ── nudge_report with incidents ───────────────────────────────────────────────
+
 
 class TestNudgeReportWithIncidents:
     _BYPASS_REPORT = {
@@ -396,7 +453,10 @@ class TestNudgeReportWithIncidents:
         "target_bypass_rate_pct": 20.0,
         "bypasses_by_repo": {"my-repo": 3},
         "incidents": [
-            {"command": 'pi --provider kimi-coding --print "review the diff"', "repo": "my-repo"},
+            {
+                "command": 'pi --provider kimi-coding --print "review the diff"',
+                "repo": "my-repo",
+            },
             {"command": "pi-kimi-subagent --task foo", "repo": "my-repo"},
             {"command": 'pi-kimi-subagent "summarise changes"', "repo": "my-repo"},
         ],
