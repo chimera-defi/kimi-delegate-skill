@@ -544,6 +544,10 @@ def build_envelope(task: str, context_file: str | None) -> dict:
         )
     except subprocess.TimeoutExpired:
         raise RuntimeError("plan_prompt.py timed out after 30s") from None
+    except FileNotFoundError:
+        raise RuntimeError(
+            f"plan_prompt.py not found or not executable: {cmd[0]}"
+        ) from None
     if proc.returncode != 0:
         raise RuntimeError(
             f"plan_prompt.py failed (rc={proc.returncode}): {proc.stderr.strip()}"
@@ -987,6 +991,11 @@ def run_delegate(
             )
     except subprocess.TimeoutExpired:
         print("warning: telemetry record timed out after 30s", flush=True)
+    except (FileNotFoundError, OSError):
+        print(
+            "warning: telemetry record failed (script not found or exec error)",
+            flush=True,
+        )
 
     if status == "auth_error":
         return 126

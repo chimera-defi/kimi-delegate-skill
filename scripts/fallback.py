@@ -55,6 +55,10 @@ def _run_with_timeout(
         return subprocess.CompletedProcess(
             cmd, returncode=124, stdout="", stderr=f"timeout after {timeout}s"
         )
+    except FileNotFoundError:
+        return subprocess.CompletedProcess(
+            cmd, returncode=127, stdout="", stderr=f"binary not found: {cmd[0]}"
+        )
 
 
 def run_codex(
