@@ -1,5 +1,7 @@
 # kimi-delegate
 
+> **Retired 2026-10-25.** We no longer use or maintain this; it stays here for reference.
+
 Route Kimi subagent tasks through structured envelopes with auto-scaling timeouts, Codex fallback, telemetry, and bypass detection.
 
 ## Why This Matters
