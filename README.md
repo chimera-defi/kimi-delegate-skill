@@ -17,12 +17,18 @@ Direct `pi --provider kimi-coding` calls bypass telemetry, fallback routing, and
 
 ## Quick Start
 
+Preview a single task from the checkout root before installing. The preview writes to local task history and skips the provider call.
+
+```bash
+python3 scripts/delegate.py --dry-run "summarize this failing CI log"
+```
+
+For live use, put `~/.local/bin` on `PATH` and review `scripts/setup.sh` first. It installs the wrapper and skill links, modifies shell startup files, can wrap `pi` and changes Takopi defaults if installed.
+
 ```bash
 ./scripts/setup.sh
 kimi-delegate --task "summarize this failing CI log"
 ```
-
-`setup.sh` installs to `~/.local/bin`, adds `kd` alias, and wraps `pi` to detect bypasses.
 
 ## Commands
 
@@ -30,18 +36,18 @@ kimi-delegate --task "summarize this failing CI log"
 |---------|---------|
 | `kimi-delegate --task "..."` | Run task through Kimi with Codex fallback |
 | `kimi-delegate --check` | Pre-flight check: binaries, auth, repo scale |
-| `kimi-delegate --interactive` | Build envelope interactively |
+| `kimi-delegate --interactive` | Build an envelope interactively (requires `interactive.py` in `DELEGATE_EXTRAS_DIR`) |
 | `kimi-delegate --stats` | 14-day usage summary: calls, fallback rate, tokens saved |
-| `kimi-delegate --dry-run "..."` | Build envelope without executing |
-| `kimi-delegate --batch tasks.jsonl` | Process tasks from JSONL file |
+| `kimi-delegate --dry-run "..."` | Preview a single task and record it in local history |
+| `kimi-delegate --batch tasks.jsonl` | Execute tasks from a JSONL file even if `--dry-run` is present |
 | `kimi-delegate --suggest` | Auto-suggest a task from git status |
 | `kimi-delegate --history` | Show recent task history |
 | `kimi-delegate --retry` | Retry the last failed task |
 | `kimi-delegate --last` | Re-run the previous task |
 | `kimi-delegate --health` | Quick health check and exit |
-| `kimi-delegate-manage.sh workspace-sync` | Install routing blocks across workspace repos |
-| `kimi-delegate-manage.sh bypass --days 7` | Detect raw Kimi calls bypassing wrapper |
-| `kimi-delegate-manage.sh telemetry --days 14` | Success rate, fallback rate, bypass rate |
+| `./scripts/kimi-delegate-manage.sh workspace-sync` | Install routing blocks and Git hooks across workspace repos (requires extras) |
+| `./scripts/kimi-delegate-manage.sh bypass --days 7` | Detect raw Kimi calls bypassing wrapper |
+| `./scripts/kimi-delegate-manage.sh telemetry --days 14` | Summarize recent telemetry |
 
 ## CLI Reference
 
@@ -52,8 +58,8 @@ kimi-delegate --task "summarize this failing CI log"
 | `--task-class TEXT` | `search`, `summarize`, `draft`, `review`, `implementation-lite` |
 | `--context-file PATH` | Load additional context from a file |
 | `--timeout-override SEC` | Override the computed timeout (seconds) |
-| `--dry-run` | Build envelope without executing |
-| `--print-envelope` | Print the envelope JSON and exit |
+| `--dry-run` | Print the envelope and skip execution for a single task only |
+| `--print-envelope` | Print the envelope and continue execution unless `--dry-run` is set |
 | `--check` | Pre-flight env check only (binaries, auth, repo scale) |
 | `--health` | Quick health check and exit |
 | `--stats` | Print recent telemetry summary |
@@ -64,8 +70,6 @@ kimi-delegate --task "summarize this failing CI log"
 | `--interactive`, `-i` | Interactive envelope builder |
 | `--quick`, `-q` | Quick mode: suppress extra output |
 | `--cost` | Show estimated cost/savings after run |
-| `--dry-run` | Build envelope without executing |
-| `--print-envelope` | Print the envelope JSON (add `--dry-run` to also skip execution) |
 | `--repo-scale` | Show repo scale and computed timeout, then exit |
 | `--template NAME` | Use a named task template |
 | `--templates` | List available templates |
@@ -80,7 +84,7 @@ kimi-delegate --task "summarize this failing CI log"
 | `kd-check` | `kimi-delegate --check` |
 | `kd-i` | `kimi-delegate --interactive` |
 | `kd-stats` | `kimi-delegate --stats` |
-| `kd-nudge` | `kimi-delegate-manage.sh session-nudge` |
+| `kd-nudge` | `kimi-delegate-manage.sh session-nudge` (requires the checkout's `scripts/` on `PATH` and the extras) |
 
 ## How It Works
 
@@ -102,7 +106,7 @@ Use: `kimi-delegate --task "..."` or `./skills/kimi-delegate/scripts/delegate.py
 <!-- kimi-delegate:end -->
 ```
 
-Install across workspace:
+Workspace sync requires the legacy extras directory (`DELEGATE_EXTRAS_DIR`) containing `install_workspace_skill.py`, `audit_workspace_skills.py` and `audit_workspace_usage.py`. These tools are separate from this checkout. Set `KIMI_DELEGATE_WORKSPACE_ROOT` to the intended workspace before running from the checkout root.
 ```bash
 ./scripts/kimi-delegate-manage.sh workspace-sync
 ```

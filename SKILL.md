@@ -36,8 +36,8 @@ allowed-tools:
 # Build envelope
 ./scripts/plan_prompt.py --task "..."
 
-# Delegate
-./scripts/delegate.py --task "..." --context-file /tmp/context.txt
+# Preview a single task with context from this repository
+./scripts/delegate.py --dry-run --task "Summarize the README" --context-file README.md
 ```
 
 ## Process
