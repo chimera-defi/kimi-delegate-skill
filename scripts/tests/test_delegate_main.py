@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import subprocess
 import unittest.mock
 from pathlib import Path
@@ -143,3 +144,76 @@ def test_call_passes_kimi_delegate_active_env() -> None:
         "KIMI_DELEGATE_ACTIVE=1 must be passed to subprocess env to prevent the "
         "binary wrapper from re-intercepting delegate's own pi calls (rc=2 loop)"
     )
+
+
+def test_failed_run_records_goal_for_retry(tmp_path: Path) -> None:
+    """A failed run must persist its goal so `--retry` can re-run the task."""
+    root = Path(__file__).resolve().parents[2]
+    mod = _load(root / "scripts" / "delegate.py")
+
+    config = {
+        "provider": "kimi-coding",
+        "model": "k2p6",
+        "thinking": "medium",
+        "max_retries": 0,
+        "fallback_engine": "codex",
+        "fallback_provider": "openai",
+        "fallback_model": None,
+        "timeout_seconds": 30,
+        "max_timeout_seconds": 60,
+    }
+    routing = {"default": {}, "task_classes": {}}
+    task = "summarize the failing run"
+    recorded: dict = {}
+
+    real_run = subprocess.run
+
+    def fake_record_run(cmd, **kwargs):
+        if any("kimi_delegate_telemetry.py" in str(c) for c in cmd):
+            recorded["cmd"] = cmd
+            result = unittest.mock.MagicMock()
+            result.returncode = 0
+            result.stdout = ""
+            result.stderr = ""
+            return result
+        return real_run(cmd, **kwargs)
+
+    with (
+        unittest.mock.patch.object(
+            mod, "health_check_quick", return_value=(True, "ok")
+        ),
+        unittest.mock.patch.object(
+            mod, "call", return_value=(1, "", "provider crashed", 1.0)
+        ),
+        unittest.mock.patch.object(
+            mod.shutil,
+            "which",
+            side_effect=lambda n: None if n == "pi-kimi-subagent" else "/usr/bin/pi",
+        ),
+        unittest.mock.patch.object(mod.subprocess, "run", side_effect=fake_record_run),
+    ):
+        rc = mod.run_delegate(
+            task,
+            None,
+            "summarize",
+            False,
+            False,
+            config,
+            routing,
+            tmp_path,
+            repo_scale={"files": 10, "mb": 1},
+        )
+
+    assert rc == 1
+    cmd = recorded["cmd"]
+    meta = json.loads(cmd[cmd.index("--meta") + 1])
+    events = tmp_path / "artifacts" / "kimi-delegate" / "events.jsonl"
+    events.parent.mkdir(parents=True, exist_ok=True)
+    events.write_text(
+        json.dumps(
+            {"event": "delegate_invocation", "status": "error", "meta": meta}
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    assert mod.load_last_failed_task(tmp_path) == task
