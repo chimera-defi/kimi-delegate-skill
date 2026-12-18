@@ -18,6 +18,7 @@ from typing import Any
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from kimi_delegate_telemetry import _maybe_rotate
 from tokens_saved import (
     resolve_parent_tokens,
     estimated_tokens_saved as compute_tokens_saved,
@@ -386,29 +387,6 @@ def _redact_sensitive(text: str) -> str:
     for pat, repl in patterns:
         text = _re.sub(pat, repl, text)
     return text
-
-
-def _maybe_rotate(path: Path, max_bytes: int = 10_485_760) -> None:
-    """Rotate a JSONL file if it exceeds max_bytes (default 10 MB)."""
-    if not path.exists():
-        return
-    try:
-        if path.stat().st_size <= max_bytes:
-            return
-    except OSError:
-        return
-    for i in range(3, 0, -1):
-        older = path.with_suffix(f".jsonl.{i}")
-        newer = path.with_suffix(f".jsonl.{i + 1}")
-        if older.exists():
-            try:
-                older.rename(newer)
-            except OSError:
-                pass
-    try:
-        path.rename(path.with_suffix(".jsonl.1"))
-    except OSError:
-        pass
 
 
 def save_task_to_history(repo_root: Path, task: str) -> None:
