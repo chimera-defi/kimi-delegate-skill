@@ -935,6 +935,7 @@ def run_delegate(
     )
 
     telemetry_meta = {
+        "goal": task,
         "repo_root": str(repo_root),
         "skill_root": str(skill),
         "retry_count": retry_count,
