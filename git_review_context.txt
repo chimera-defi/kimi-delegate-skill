@@ -1,0 +1,9 @@
+LAND
+
+1. Dedup exact: origin/main scripts/delegate.py:391-412 == scripts/kimi_delegate_telemetry.py:37-58 except comment telemetry.py:46; default max_bytes 10_485_760 both (:391/:37); missing-file exists() guard :393/:39; stat/rename OSError -> return/pass :394-397,:406-411 vs :41-45,:55-58.
+2. Every caller same: only delegate.py:396 save_task_to_history (history.jsonl, default size) and telemetry.py:66 record_event (events.jsonl, default); suffix chain .jsonl.N identical for both .jsonl callers; end-to-end 11MB history rotated .1-.4 rc=0 in scratch repo; missing file silent rc=0.
+3. No import cycle / import-time side effect: kimi_delegate_telemetry.py imports stdlib only (:6-14), never delegate/tokens_saved; module level defs only, main() guarded :302-303; tokens_saved.py imports nothing; delegate.py:21 is one-way.
+4. Runs from any cwd: --help and --print-envelope --dry-run rc=0 from /tmp, /, relative paths, and inside another git repo (/tmp/fakerepo wrote artifacts/kimi-delegate/history.jsonl).
+5. Install paths all ship kimi_delegate_telemetry.py next to delegate.py: whole-root symlink rc=0, cp -r scripts rc=0, bare file symlink rc=0 (CPython sys.path[0] resolves to real scripts dir), setup.sh:10-12 symlinks + setup.sh:23 exec real root + pi-shim.bash:5 symlinked root.
+6. Bare single-file copy already broken pre-deslop at origin/main scripts/delegate.py:21 tokens_saved (rc=1, same line 21 now telemetry); only theoretical regression delegate.py+tokens_saved.py without telemetry.py (origin/main rc=0 -> branch rc=1 delegate.py:21) - no install path creates that layout, vendored tokens_saved.py sits beside telemetry in scripts/.
+7. python3 -m pytest -q -> 240 passed; python3 -m py_compile scripts/*.py OK; CI form pytest scripts/tests/ -x -q -> 240 passed; test_version_consistency 1 passed.
