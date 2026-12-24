@@ -210,13 +210,13 @@ def extract_cmds_from_parallel_args(raw: Any) -> list[str]:
     return commands
 
 
-def parse_bypasses_codex(path: Path) -> list[dict[str, Any]]:
-    """Extract raw Kimi calls from Codex session files that did NOT use the wrapper."""
-    bypasses: list[dict[str, Any]] = []
+def iter_codex_commands(path: Path) -> list[str]:
+    """Extract shell commands from Codex session function_call events."""
+    commands: list[str] = []
     try:
         handle = path.open("r", encoding="utf-8", errors="ignore")
     except OSError:
-        return bypasses
+        return commands
 
     with handle:
         for line in handle:
@@ -237,28 +237,32 @@ def parse_bypasses_codex(path: Path) -> list[dict[str, Any]]:
 
             name = payload.get("name")
             arguments = payload.get("arguments")
-            commands: list[str] = []
             if name == "exec_command":
                 cmd = extract_cmd_from_exec_args(arguments)
                 if cmd:
                     commands.append(cmd)
             elif name == "parallel":
                 commands.extend(extract_cmds_from_parallel_args(arguments))
+    return commands
 
-            for cmd in commands:
-                if is_false_positive_command(cmd):
-                    continue
-                if is_machine_protocol_call(cmd):
-                    continue
-                if KIMI_SUBAGENT_RE.search(cmd) and not DELEGATE_CMD_RE.search(cmd):
-                    bypasses.append(
-                        {
-                            "source": "codex",
-                            "session_file": str(path),
-                            "command": cmd,
-                            "timestamp": "",
-                        }
-                    )
+
+def parse_bypasses_codex(path: Path) -> list[dict[str, Any]]:
+    """Extract raw Kimi calls from Codex session files that did NOT use the wrapper."""
+    bypasses: list[dict[str, Any]] = []
+    for cmd in iter_codex_commands(path):
+        if is_false_positive_command(cmd):
+            continue
+        if is_machine_protocol_call(cmd):
+            continue
+        if KIMI_SUBAGENT_RE.search(cmd) and not DELEGATE_CMD_RE.search(cmd):
+            bypasses.append(
+                {
+                    "source": "codex",
+                    "session_file": str(path),
+                    "command": cmd,
+                    "timestamp": "",
+                }
+            )
     return bypasses
 
 
@@ -370,9 +374,8 @@ def detect_bypasses(
                             total_delegate += 1
 
     for session_file in iter_codex_session_files(cutoff_ts):
-        hits = parse_bypasses_codex(session_file)
-        for hit in hits:
-            if DELEGATE_CMD_RE.search(hit["command"]):
+        for cmd in iter_codex_commands(session_file):
+            if DELEGATE_CMD_RE.search(cmd):
                 total_delegate += 1
 
     bypass_rate_pct = (

@@ -26,3 +26,48 @@ def test_bypass_cli_default_workspace_honors_env(tmp_path: Path) -> None:
     )
     assert proc.returncode == 0, proc.stderr
     assert json.loads(proc.stdout)["workspace_root"] == str(ws.resolve())
+
+
+def test_bypass_cli_counts_wrapped_codex_delegates(tmp_path: Path) -> None:
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    home = tmp_path / "home"
+    session = home / ".codex" / "sessions" / "2026" / "12" / "24" / "s.jsonl"
+    session.parent.mkdir(parents=True)
+    session.write_text(
+        "\n".join(
+            json.dumps(
+                {
+                    "type": "response_item",
+                    "payload": {
+                        "type": "function_call",
+                        "name": "exec_command",
+                        "arguments": json.dumps({"cmd": cmd}),
+                    },
+                }
+            )
+            for cmd in (
+                "kimi-delegate --task 'wrapped call'",
+                "pi --provider kimi-coding --print 'bypass'",
+            )
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    env = {
+        "HOME": str(home),
+        "PATH": "/usr/bin:/bin",
+        "KIMI_DELEGATE_WORKSPACE_ROOT": str(ws),
+    }
+    proc = subprocess.run(
+        [sys.executable, str(SCRIPT), "--days", "7"],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert proc.returncode == 0, proc.stderr
+    report = json.loads(proc.stdout)
+    assert report["total_raw_kimi_calls"] == 1
+    assert report["total_delegate_calls"] == 1
+    assert report["bypass_rate_pct"] == 50.0
