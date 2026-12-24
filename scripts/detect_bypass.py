@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -467,7 +468,12 @@ def nudge_report(report: dict[str, Any]) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--workspace-root", default="/root/.openclaw/workspace/dev")
+    parser.add_argument(
+        "--workspace-root",
+        default=os.environ.get(
+            "KIMI_DELEGATE_WORKSPACE_ROOT", "/root/.openclaw/workspace/dev"
+        ),
+    )
     parser.add_argument("--days", type=int, default=7)
     parser.add_argument(
         "--repo", type=Path, default=None, help="Filter to a specific repo path"
