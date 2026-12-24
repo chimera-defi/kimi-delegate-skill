@@ -19,6 +19,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from kimi_delegate_telemetry import _maybe_rotate
+from redaction import redact_sensitive as _redact_sensitive
 from tokens_saved import (
     resolve_parent_tokens,
     estimated_tokens_saved as compute_tokens_saved,
@@ -372,23 +373,6 @@ def estimate_repo_scale(repo_root: Path) -> dict[str, float | int]:
 _history_lock = threading.Lock()
 
 
-def _redact_sensitive(text: str) -> str:
-    """Strip likely tokens/secrets from stderr before persisting to telemetry."""
-    import re as _re
-
-    # Redact bearer tokens, API keys, SIWE signatures, session tokens
-    patterns = [
-        (r"(?i)(bearer\s+)[a-z0-9_\-]{20,}", r"\1<REDACTED>"),
-        (r"(?i)(token[=:]\s*)[a-z0-9_\-]{20,}", r"\1<REDACTED>"),
-        (r"(?i)(api[_\-]?key[=:]\s*)[a-z0-9_\-]{20,}", r"\1<REDACTED>"),
-        (r"(?i)(session[=:]\s*)[a-z0-9_\-]{20,}", r"\1<REDACTED>"),
-        (r"(?i)(signature[=:]\s*)0x[a-f0-9]{20,}", r"\1<REDACTED>"),
-    ]
-    for pat, repl in patterns:
-        text = _re.sub(pat, repl, text)
-    return text
-
-
 def save_task_to_history(repo_root: Path, task: str) -> None:
     """Append task to local history file for --last support."""
     history_path = repo_root / "artifacts" / "kimi-delegate" / "history.jsonl"
@@ -570,7 +554,10 @@ def health_check_quick(timeout: int = 15) -> tuple[bool, str]:
                 False,
                 "auth/session error — run `pi --provider kimi-coding --login` and retry",
             )
-        return False, f"provider error (rc={proc.returncode}): {proc.stderr[:200]}"
+        return (
+            False,
+            f"provider error (rc={proc.returncode}): {_redact_sensitive(proc.stderr[:200])}",
+        )
     except subprocess.TimeoutExpired:
         return (
             False,
@@ -856,7 +843,7 @@ def run_delegate(
                 "  2. Or run: `kd --check` (or `kimi-delegate --check`) to verify session state\n"
                 f"  3. Then re-run this task: kimi-delegate --task '{task}'\n"
                 "\n"
-                f"Raw stderr:\n{last_stderr}\n",
+                f"Raw stderr:\n{_redact_sensitive(last_stderr)}\n",
                 flush=True,
             )
             status = "auth_error"
@@ -981,7 +968,7 @@ def run_delegate(
 
     if rc != 0:
         if last_stderr:
-            print(last_stderr)
+            print(_redact_sensitive(last_stderr))
         return rc
 
     if agent_end_warning_seen:

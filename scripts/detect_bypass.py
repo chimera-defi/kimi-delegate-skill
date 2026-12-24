@@ -7,6 +7,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -90,7 +91,9 @@ def iter_session_files(repo: Path, cutoff_ts: float) -> list[Path]:
 
     files: list[Path] = []
     slug = repo_slug(repo)
-    for project_dir in base.glob(f"{slug}*"):
+    for project_dir in sorted(base.iterdir()):
+        if not project_dir.is_dir() or not project_dir.name.startswith(slug):
+            continue
         for session_file in project_dir.glob("*.jsonl"):
             try:
                 if session_file.stat().st_mtime < cutoff_ts:
@@ -207,13 +210,13 @@ def extract_cmds_from_parallel_args(raw: Any) -> list[str]:
     return commands
 
 
-def parse_bypasses_codex(path: Path) -> list[dict[str, Any]]:
-    """Extract raw Kimi calls from Codex session files that did NOT use the wrapper."""
-    bypasses: list[dict[str, Any]] = []
+def iter_codex_commands(path: Path) -> list[str]:
+    """Extract shell commands from Codex session function_call events."""
+    commands: list[str] = []
     try:
         handle = path.open("r", encoding="utf-8", errors="ignore")
     except OSError:
-        return bypasses
+        return commands
 
     with handle:
         for line in handle:
@@ -234,28 +237,32 @@ def parse_bypasses_codex(path: Path) -> list[dict[str, Any]]:
 
             name = payload.get("name")
             arguments = payload.get("arguments")
-            commands: list[str] = []
             if name == "exec_command":
                 cmd = extract_cmd_from_exec_args(arguments)
                 if cmd:
                     commands.append(cmd)
             elif name == "parallel":
                 commands.extend(extract_cmds_from_parallel_args(arguments))
+    return commands
 
-            for cmd in commands:
-                if is_false_positive_command(cmd):
-                    continue
-                if is_machine_protocol_call(cmd):
-                    continue
-                if KIMI_SUBAGENT_RE.search(cmd) and not DELEGATE_CMD_RE.search(cmd):
-                    bypasses.append(
-                        {
-                            "source": "codex",
-                            "session_file": str(path),
-                            "command": cmd,
-                            "timestamp": "",
-                        }
-                    )
+
+def parse_bypasses_codex(path: Path) -> list[dict[str, Any]]:
+    """Extract raw Kimi calls from Codex session files that did NOT use the wrapper."""
+    bypasses: list[dict[str, Any]] = []
+    for cmd in iter_codex_commands(path):
+        if is_false_positive_command(cmd):
+            continue
+        if is_machine_protocol_call(cmd):
+            continue
+        if KIMI_SUBAGENT_RE.search(cmd) and not DELEGATE_CMD_RE.search(cmd):
+            bypasses.append(
+                {
+                    "source": "codex",
+                    "session_file": str(path),
+                    "command": cmd,
+                    "timestamp": "",
+                }
+            )
     return bypasses
 
 
@@ -270,6 +277,26 @@ def find_repo_for_cwd(cwd: Path, repo_paths: list[Path]) -> Path | None:
             return repo
         except ValueError:
             continue
+    return None
+
+
+def codex_session_repo(session_file: Path, repo_paths: list[Path]) -> Path | None:
+    """Attribute a Codex session file to a workspace repo via its session_meta cwd."""
+    try:
+        with session_file.open("r", encoding="utf-8", errors="ignore") as handle:
+            for line in handle:
+                try:
+                    event = json.loads(line.strip())
+                except json.JSONDecodeError:
+                    continue
+                if event.get("type") == "session_meta":
+                    payload = event.get("payload", {})
+                    raw_cwd = payload.get("cwd")
+                    if isinstance(raw_cwd, str):
+                        return find_repo_for_cwd(Path(raw_cwd), repo_paths)
+                    return None
+    except OSError:
+        pass
     return None
 
 
@@ -367,9 +394,17 @@ def detect_bypasses(
                             total_delegate += 1
 
     for session_file in iter_codex_session_files(cutoff_ts):
-        hits = parse_bypasses_codex(session_file)
-        for hit in hits:
-            if DELEGATE_CMD_RE.search(hit["command"]):
+        if repo_filter is not None:
+            session_repo = codex_session_repo(session_file, repo_paths_by_specificity)
+            if session_repo is None:
+                continue
+            try:
+                if session_repo.resolve() != repo_filter.resolve():
+                    continue
+            except OSError:
+                continue
+        for cmd in iter_codex_commands(session_file):
+            if DELEGATE_CMD_RE.search(cmd):
                 total_delegate += 1
 
     bypass_rate_pct = (
@@ -443,7 +478,7 @@ def nudge_report(report: dict[str, Any]) -> str:
                 [
                     "",
                     "🔄 Re-run your last task through the wrapper:",
-                    f'   kd --task "{task}"',
+                    f"   kd --task {shlex.quote(task)}",
                 ]
             )
 

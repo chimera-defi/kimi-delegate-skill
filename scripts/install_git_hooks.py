@@ -4,6 +4,7 @@
 import argparse
 import json
 import os
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -24,7 +25,7 @@ def hook_script(skill_root: str) -> str:
 set -euo pipefail
 
 REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || echo ".")
-SKILL_ROOT="{skill_root}"
+SKILL_ROOT={shlex.quote(skill_root)}
 BYPASS_OUT=$("$SKILL_ROOT/scripts/detect_bypass.py" --repo "$REPO_ROOT" --days 1 --nudge 2>&1)
 BYPASS_COUNT=$(echo "$BYPASS_OUT" | grep -oP 'Raw Kimi calls.*?: \\K[0-9]+' || echo "0")
 
