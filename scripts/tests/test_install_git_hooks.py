@@ -58,6 +58,19 @@ def test_install_hook_uses_resolved_hook_path(tmp_path: Path) -> None:
     assert str(skill_root) in content
 
 
+def test_hook_script_escapes_skill_root(tmp_path: Path) -> None:
+    mod = load_module(
+        Path(__file__).resolve().parents[2] / "scripts" / "install_git_hooks.py"
+    )
+    evil = tmp_path / 'skill"; touch PWNED; echo "'
+    hook = tmp_path / "pre-commit"
+    hook.write_text(mod.hook_script(str(evil)), encoding="utf-8")
+    subprocess.run(
+        ["bash", str(hook)], cwd=tmp_path, capture_output=True, text=True
+    )
+    assert not (tmp_path / "PWNED").exists()
+
+
 def test_install_hook_is_idempotent(tmp_path: Path) -> None:
     mod = load_module(
         Path(__file__).resolve().parents[2] / "scripts" / "install_git_hooks.py"

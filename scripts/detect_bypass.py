@@ -7,6 +7,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -90,7 +91,9 @@ def iter_session_files(repo: Path, cutoff_ts: float) -> list[Path]:
 
     files: list[Path] = []
     slug = repo_slug(repo)
-    for project_dir in base.glob(f"{slug}*"):
+    for project_dir in sorted(base.iterdir()):
+        if not project_dir.is_dir() or not project_dir.name.startswith(slug):
+            continue
         for session_file in project_dir.glob("*.jsonl"):
             try:
                 if session_file.stat().st_mtime < cutoff_ts:
@@ -443,7 +446,7 @@ def nudge_report(report: dict[str, Any]) -> str:
                 [
                     "",
                     "🔄 Re-run your last task through the wrapper:",
-                    f'   kd --task "{task}"',
+                    f"   kd --task {shlex.quote(task)}",
                 ]
             )
 

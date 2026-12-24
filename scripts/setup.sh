@@ -18,10 +18,10 @@ if command -v takopi >/dev/null 2>&1; then
     echo "  takopi defaults set: pi.provider=kimi-coding, pi.model=k2p6"
 fi
 
-cat > "$BIN_DIR/kimi-delegate" <<WRAP
-#!/usr/bin/env bash
-exec "$SKILL_ROOT/scripts/delegate.py" "\$@"
-WRAP
+{
+    echo '#!/usr/bin/env bash'
+    printf 'exec %q "$@"\n' "$SKILL_ROOT/scripts/delegate.py"
+} > "$BIN_DIR/kimi-delegate"
 chmod +x "$BIN_DIR/kimi-delegate"
 
 # Inject shell aliases for frictionless usage
