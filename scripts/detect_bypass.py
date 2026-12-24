@@ -280,6 +280,26 @@ def find_repo_for_cwd(cwd: Path, repo_paths: list[Path]) -> Path | None:
     return None
 
 
+def codex_session_repo(session_file: Path, repo_paths: list[Path]) -> Path | None:
+    """Attribute a Codex session file to a workspace repo via its session_meta cwd."""
+    try:
+        with session_file.open("r", encoding="utf-8", errors="ignore") as handle:
+            for line in handle:
+                try:
+                    event = json.loads(line.strip())
+                except json.JSONDecodeError:
+                    continue
+                if event.get("type") == "session_meta":
+                    payload = event.get("payload", {})
+                    raw_cwd = payload.get("cwd")
+                    if isinstance(raw_cwd, str):
+                        return find_repo_for_cwd(Path(raw_cwd), repo_paths)
+                    return None
+    except OSError:
+        pass
+    return None
+
+
 def detect_bypasses(
     workspace_root: Path, days: int, repo_filter: Path | None = None
 ) -> dict[str, Any]:
@@ -374,6 +394,15 @@ def detect_bypasses(
                             total_delegate += 1
 
     for session_file in iter_codex_session_files(cutoff_ts):
+        if repo_filter is not None:
+            session_repo = codex_session_repo(session_file, repo_paths_by_specificity)
+            if session_repo is None:
+                continue
+            try:
+                if session_repo.resolve() != repo_filter.resolve():
+                    continue
+            except OSError:
+                continue
         for cmd in iter_codex_commands(session_file):
             if DELEGATE_CMD_RE.search(cmd):
                 total_delegate += 1
