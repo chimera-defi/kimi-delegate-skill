@@ -33,9 +33,8 @@ def test_repo_root_from_script_when_git_missing() -> None:
     )
     with subprocess_patch(side_effect=FileNotFoundError("git missing")):
         result = mod.repo_root_from_script()
-    # Fallback is Path(__file__).resolve().parents[3] — verify the exact value so
-    # regressions (e.g. returning "/" or cwd()) are caught.
-    expected = Path(mod.__file__).resolve().parents[3]
+    # Fallback is the checkout root (the parent of scripts/), at any path depth.
+    expected = Path(mod.__file__).resolve().parents[1]
     assert result == expected
     assert result.is_absolute()
     assert str(result) != "/"
