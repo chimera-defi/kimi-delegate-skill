@@ -10,6 +10,7 @@ import time
 import shutil
 import re
 import os
+import shlex
 import sys
 import threading
 import uuid
@@ -708,7 +709,7 @@ def run_delegate(
                     "To fix:\n"
                     "  1. Check auth: pi --provider kimi-coding --login\n"
                     "  2. Verify:      kd --health\n"
-                    f"  3. Then retry:  kd --task '{task}'\n"
+                    f"  3. Then retry:  kd --task {shlex.quote(task)}\n"
                     "\n"
                     f"This fast-fail prevented a {compute_timeout(120, 'default', config, routing, {'files': 0, 'mb': 0})}s timeout and saved credits.",
                     flush=True,
@@ -841,7 +842,7 @@ def run_delegate(
                 "Steps to resume manually:\n"
                 "  1. Run the auth flow for your provider (e.g., `pi --provider kimi-coding --login`)\n"
                 "  2. Or run: `kd --check` (or `kimi-delegate --check`) to verify session state\n"
-                f"  3. Then re-run this task: kimi-delegate --task '{task}'\n"
+                f"  3. Then re-run this task: kimi-delegate --task {shlex.quote(task)}\n"
                 "\n"
                 f"Raw stderr:\n{_redact_sensitive(last_stderr)}\n",
                 flush=True,

@@ -99,6 +99,19 @@ def test_redact_sensitive_strips_tokens() -> None:
     assert "API_KEY=<REDACTED>" in redacted
 
 
+def test_redact_sensitive_strips_quoted_and_json_tokens() -> None:
+    """Quoted/JSON token values and API key error messages are redacted too."""
+    mod = _load_module(Path(__file__).resolve().parents[2] / "scripts" / "delegate.py")
+    raw = (
+        '{"token": "abc123def456ghi789jkl012mno345pqr678stu"}\n'
+        "Incorrect API key provided: sk-abc123def456ghi789jkl012\n"
+    )
+    redacted = mod._redact_sensitive(raw)
+    assert "abc123def456ghi789jkl012mno345pqr678stu" not in redacted
+    assert "sk-abc123def456ghi789jkl012" not in redacted
+    assert redacted.count("<REDACTED>") == 2
+
+
 def test_fallback_timeout_exception_returns_rc124() -> None:
     """fallback._run_with_timeout returns rc=124 on TimeoutExpired."""
     mod = _load_module(Path(__file__).resolve().parents[2] / "scripts" / "fallback.py")
