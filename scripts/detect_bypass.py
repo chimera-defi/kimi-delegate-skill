@@ -505,9 +505,8 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--workspace-root",
-        default=os.environ.get(
-            "KIMI_DELEGATE_WORKSPACE_ROOT", "/root/.openclaw/workspace/dev"
-        ),
+        default=os.environ.get("KIMI_DELEGATE_WORKSPACE_ROOT")
+        or "/root/.openclaw/workspace/dev",
     )
     parser.add_argument("--days", type=int, default=7)
     parser.add_argument(
