@@ -27,7 +27,7 @@ def repo_root_from_script() -> Path:
             return Path(proc.stdout.strip())
     except (FileNotFoundError, subprocess.TimeoutExpired):
         pass
-    return Path(__file__).resolve().parents[3]
+    return Path(__file__).resolve().parents[1]
 
 
 def events_path(repo_root: Path) -> Path:
