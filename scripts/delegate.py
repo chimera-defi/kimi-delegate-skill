@@ -46,7 +46,7 @@ def current_repo_root(default_root: Path | None = None) -> Path:
         )
         if proc.returncode == 0 and proc.stdout.strip():
             return Path(proc.stdout.strip())
-    except (FileNotFoundError, subprocess.TimeoutExpired):
+    except (OSError, subprocess.TimeoutExpired):
         pass
     if default_root is not None:
         return default_root.resolve()
