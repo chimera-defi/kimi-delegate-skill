@@ -25,6 +25,22 @@ _PATTERNS = [
         r"""(?i)(signature["']?\s*[=:]\s*["']?)0x[a-f0-9]{20,}""",
         r"\1<REDACTED>",
     ),
+    (
+        rf"""(?i)(password["']?\s*[=:]\s*{_QUOTE}){_TOKEN_VALUE}""",
+        r"\1<REDACTED>",
+    ),
+    (
+        rf"""(?i)(passwd["']?\s*[=:]\s*{_QUOTE}){_TOKEN_VALUE}""",
+        r"\1<REDACTED>",
+    ),
+    (
+        rf"""(?i)(pwd["']?\s*[=:]\s*{_QUOTE}){_TOKEN_VALUE}""",
+        r"\1<REDACTED>",
+    ),
+    (
+        rf"""(?i)(secret["']?\s*[=:]\s*{_QUOTE}){_TOKEN_VALUE}""",
+        r"\1<REDACTED>",
+    ),
 ]
 
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -29,6 +30,8 @@ def check_pi_auth(config: dict) -> dict[str, str]:
     if not pi:
         return {"name": "pi-auth", "status": "skipped", "detail": "pi not installed"}
 
+    env = os.environ.copy()
+    env["KIMI_DELEGATE_ACTIVE"] = "1"
     try:
         proc = subprocess.run(
             [pi, "--provider", provider, "--model", model, "--print", "ping"],
@@ -36,6 +39,7 @@ def check_pi_auth(config: dict) -> dict[str, str]:
             text=True,
             timeout=15,
             check=False,
+            env=env,
         )
     except subprocess.TimeoutExpired:
         return {

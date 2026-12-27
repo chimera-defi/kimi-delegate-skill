@@ -386,8 +386,12 @@ def save_task_to_history(repo_root: Path, task: str) -> None:
         .isoformat(),
     }
     with _history_lock:
-        with history_path.open("a", encoding="utf-8") as f:
-            f.write(json.dumps(entry) + "\n")
+        fd = os.open(history_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        handle = os.fdopen(fd, "a", encoding="utf-8")
+        try:
+            handle.write(json.dumps(entry) + "\n")
+        finally:
+            handle.close()
 
 
 def load_last_task(repo_root: Path) -> str:
@@ -859,7 +863,12 @@ def run_delegate(
                 / f"last-envelope-{os.getpid()}.json"
             )
             envelope_path.parent.mkdir(parents=True, exist_ok=True)
-            envelope_path.write_text(envelope_text + "\n", encoding="utf-8")
+            fd = os.open(envelope_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            handle = os.fdopen(fd, "w", encoding="utf-8")
+            try:
+                handle.write(envelope_text + "\n")
+            finally:
+                handle.close()
 
             fallback_cmd = [
                 str(script_root() / "fallback.py"),
@@ -941,7 +950,7 @@ def run_delegate(
         "--latency-ms",
         str(round(latency_ms, 2)),
         "--meta",
-        json.dumps(telemetry_meta),
+        "-",
     ]
 
     if fallback_used:
@@ -949,7 +958,12 @@ def run_delegate(
 
     try:
         telemetry_proc = subprocess.run(
-            telemetry_cmd, capture_output=True, text=True, timeout=30, check=False
+            telemetry_cmd,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+            input=json.dumps(telemetry_meta),
         )
         if telemetry_proc.returncode != 0:
             print(
@@ -1156,11 +1170,29 @@ def main() -> int:
     # Positional takes precedence over --task
     task = args.task_positional or args.task
 
+    # Stdin pipe support: echo "task" | kd  (also `--task -` / positional `-`)
+    if task == "-":
+        piped = os.environ.get("KIMI_DELEGATE_TASK", "")
+        if piped:
+            task = piped.strip("\"'").strip()
+        elif not sys.stdin.isatty():
+            stdin_text = sys.stdin.read().strip()
+            task = stdin_text or task
+        else:
+            print(
+                "error: task '-' means read the task from stdin; pipe it in, e.g. echo \"task\" | kd --task -",
+                flush=True,
+            )
+            return 2
+
     # Stdin pipe support: echo "task" | kd
     if not task and not sys.stdin.isatty():
         stdin_text = sys.stdin.read().strip()
         if stdin_text:
             task = stdin_text
+
+    # Do not propagate the wrapper's task transport to child processes.
+    os.environ.pop("KIMI_DELEGATE_TASK", None)
 
     skill = skill_root()
     repo_root = current_repo_root(skill)

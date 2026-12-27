@@ -19,8 +19,9 @@ def _load(path: Path):
 def _codex_cmd(mod, model) -> list[str]:
     captured: dict = {}
 
-    def fake_run(cmd, timeout, env):
+    def fake_run(cmd, timeout, env, input_text=None):
         captured["cmd"] = cmd
+        captured["input"] = input_text
         result = unittest.mock.MagicMock()
         result.returncode = 0
         result.stdout = ""
@@ -33,7 +34,7 @@ def _codex_cmd(mod, model) -> list[str]:
         unittest.mock.patch.object(mod, "_run_with_timeout", side_effect=fake_run),
     ):
         mod.run_codex("PROMPT", model, timeout=30)
-    return captured["cmd"]
+    return captured["cmd"], captured["input"]
 
 
 def test_codex_omits_model_for_sentinels() -> None:
@@ -42,16 +43,18 @@ def test_codex_omits_model_for_sentinels() -> None:
     # Unset / sentinel values must NOT pin --model so codex uses the user's
     # Codex config default (spark parity), and "None" never leaks as a literal.
     for sentinel in (None, "", "default", "spark", "null", "None", "NONE"):
-        cmd = _codex_cmd(mod, sentinel)
+        cmd, prompt_input = _codex_cmd(mod, sentinel)
         assert "--model" not in cmd, f"expected no --model for {sentinel!r}, got {cmd}"
         assert cmd[:2] == ["codex", "exec"]
-        assert cmd[-1] == "PROMPT"
+        assert cmd[-1] == "-"
+        assert prompt_input == "PROMPT"
 
 
 def test_codex_pins_real_model() -> None:
     root = Path(__file__).resolve().parents[2]
     mod = _load(root / "scripts" / "fallback.py")
     for real in ("gpt-5.5", "k2p6", "o3"):
-        cmd = _codex_cmd(mod, real)
+        cmd, prompt_input = _codex_cmd(mod, real)
         assert "--model" in cmd
         assert cmd[cmd.index("--model") + 1] == real
+        assert prompt_input == "PROMPT"

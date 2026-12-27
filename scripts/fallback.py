@@ -45,11 +45,17 @@ def _default_timeout() -> int:
 
 
 def _run_with_timeout(
-    cmd: list[str], timeout: int, env: dict[str, str]
+    cmd: list[str], timeout: int, env: dict[str, str], input_text: str | None = None
 ) -> subprocess.CompletedProcess[str]:
     try:
         return subprocess.run(
-            cmd, capture_output=True, text=True, timeout=timeout, check=False, env=env
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+            env=env,
+            input=input_text,
         )
     except subprocess.TimeoutExpired:
         return subprocess.CompletedProcess(
@@ -71,10 +77,12 @@ def run_codex(
         cmd += ["--model", str(model)]
     if codex_supports_sandbox():
         cmd += ["--sandbox", "workspace-write"]
-    cmd += [prompt]
+    # `-` makes codex read the prompt from stdin so secret-bearing envelopes
+    # never appear in a world-readable argv.
+    cmd += ["-"]
     env = os.environ.copy()
     env["KIMI_DELEGATE_ACTIVE"] = "1"
-    return _run_with_timeout(cmd, timeout, env)
+    return _run_with_timeout(cmd, timeout, env, input_text=prompt)
 
 
 def run_pi(

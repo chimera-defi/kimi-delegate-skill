@@ -117,7 +117,7 @@ def test_dash_prefixed_print_task_value_with_positional(tmp_path: Path) -> None:
     kd = tmp_path / "kd"
     _write_executable(
         kd,
-        "#!/usr/bin/env bash\nprintf '%s\\n' \"$@\"\n",
+        "#!/usr/bin/env bash\nprintf '%s\\n' \"$KIMI_DELEGATE_TASK\"\n",
     )
 
     pi = _make_wrapper_link(tmp_path, "pi")
@@ -145,7 +145,8 @@ def test_dash_prefixed_print_task_value_with_positional(tmp_path: Path) -> None:
     )
 
     assert proc.returncode == 0
-    assert proc.stdout.strip() == "--task=some-task-here"
+    # task must travel out-of-band (env), never in argv
+    assert proc.stdout.strip() == "some-task-here"
 
 
 def test_subagent_recursion_guard_uses_real_subagent_binary(tmp_path: Path) -> None:
@@ -217,7 +218,7 @@ def test_equals_provider_form_is_intercepted(tmp_path: Path) -> None:
     kd = tmp_path / "kd"
     _write_executable(
         kd,
-        "#!/usr/bin/env bash\nprintf '%s\\n' \"$@\"\n",
+        "#!/usr/bin/env bash\nprintf '%s\\n' \"$KIMI_DELEGATE_TASK\"\n",
     )
 
     pi = _make_wrapper_link(tmp_path, "pi")
@@ -242,4 +243,4 @@ def test_equals_provider_form_is_intercepted(tmp_path: Path) -> None:
     )
 
     assert proc.returncode == 0
-    assert proc.stdout.strip() == "--task=some-task-here"
+    assert proc.stdout.strip() == "some-task-here"
