@@ -51,6 +51,9 @@ def _quoted_spans(text: str) -> list[tuple[int, int]]:
     n = len(text)
     while i < n:
         ch = text[i]
+        if ch == "\\":
+            i += 2
+            continue
         if ch in ("'", '"'):
             quote = ch
             j = i + 1
