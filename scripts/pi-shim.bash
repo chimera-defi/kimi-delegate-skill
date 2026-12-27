@@ -160,13 +160,13 @@ pi() {
                 if [[ "$has_stdin" == true ]]; then
                     echo "$task_arg" | kimi-delegate --task -
                 else
-                    kimi-delegate --task "$task_arg"
+                    KIMI_DELEGATE_TASK="$task_arg" kimi-delegate --task -
                 fi
             else
                 if [[ "$has_stdin" == true ]]; then
                     echo "$task_arg" | python3 "$_KD_DELEGATE_SCRIPT" --task -
                 else
-                    python3 "$_KD_DELEGATE_SCRIPT" --task "$task_arg"
+                    KIMI_DELEGATE_TASK="$task_arg" python3 "$_KD_DELEGATE_SCRIPT" --task -
                 fi
             fi
             return $?
@@ -209,13 +209,13 @@ pi-kimi-subagent() {
             if [[ "$has_stdin" == true ]]; then
                 echo "$task_arg" | kimi-delegate --task -
             else
-                kimi-delegate --task "$task_arg"
+                KIMI_DELEGATE_TASK="$task_arg" kimi-delegate --task -
             fi
         else
             if [[ "$has_stdin" == true ]]; then
                 echo "$task_arg" | python3 "$_KD_DELEGATE_SCRIPT" --task -
             else
-                python3 "$_KD_DELEGATE_SCRIPT" --task "$task_arg"
+                KIMI_DELEGATE_TASK="$task_arg" python3 "$_KD_DELEGATE_SCRIPT" --task -
             fi
         fi
     else

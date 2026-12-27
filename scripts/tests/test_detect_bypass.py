@@ -400,6 +400,24 @@ class TestExtractTaskFromRaw:
         cmd = "pi --provider kimi-coding --print 'list open issues'"
         assert extract_task_from_raw(cmd) == "list open issues"
 
+    def test_preserves_apostrophes_and_escaped_quotes_inside_task(self) -> None:
+        assert (
+            extract_task_from_raw(
+                'pi --provider kimi-coding --print "review the user\'s diff"'
+            )
+            == "review the user's diff"
+        )
+        assert (
+            extract_task_from_raw('pi-kimi-subagent "fix don\'t bug"')
+            == "fix don't bug"
+        )
+        assert (
+            extract_task_from_raw(
+                'pi --provider kimi-coding --print "a \\"quoted\\" b"'
+            )
+            == 'a "quoted" b'
+        )
+
     def test_extracts_from_pi_kimi_subagent_quoted_arg(self) -> None:
         cmd = 'pi-kimi-subagent "review the diff"'
         assert extract_task_from_raw(cmd) == "review the diff"

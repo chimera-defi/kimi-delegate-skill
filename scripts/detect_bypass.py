@@ -8,9 +8,13 @@ import json
 import os
 import re
 import shlex
+import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from redaction import redact_sensitive
 
 try:
     from repo_scan import iter_workspace_repos, repo_label
@@ -470,20 +474,34 @@ def detect_bypasses(
     }
 
 
+_QUOTED_ARG = r'(?:"((?:[^"\\]|\\.)*)"|\'([^\']*)\')'
+
+
+def _quoted_task(match: re.Match[str] | None) -> str | None:
+    if not match:
+        return None
+    double, single = match.group(1), match.group(2)
+    if double is not None:
+        return re.sub(r'\\(["\\])', r'\1', double)
+    return single
+
+
 def extract_task_from_raw(command: str) -> str | None:
     """Extract the task/prompt text from a raw pi command for auto-convert."""
     # Pattern: pi --provider kimi-coding --print "task text"
-    m = re.search(r'--print\s+["\']([^"\']+)["\']', command)
-    if m:
-        return m.group(1)
+    task = _quoted_task(re.search(r"--print\s+" + _QUOTED_ARG, command))
+    if task is not None:
+        return task
     # Pattern: pi-kimi-subagent "task text"
-    m = re.search(r'pi-kimi-subagent\s+["\']([^"\']+)["\']', command)
-    if m:
-        return m.group(1)
+    task = _quoted_task(re.search(r"pi-kimi-subagent\s+" + _QUOTED_ARG, command))
+    if task is not None:
+        return task
     # Pattern: pi --provider kimi-coding --model k2p6 "task text"
-    m = re.search(r'pi\s+(?:--\w+\s+\S+\s+)*["\']([^"\']+)["\']', command)
-    if m:
-        return m.group(1)
+    task = _quoted_task(
+        re.search(r"pi\s+(?:--\w+\s+\S+\s+)*" + _QUOTED_ARG, command)
+    )
+    if task is not None:
+        return task
     return None
 
 
@@ -518,6 +536,7 @@ def nudge_report(report: dict[str, Any]) -> str:
         latest = incidents[-1]
         task = extract_task_from_raw(latest.get("command", ""))
         if task:
+            task = redact_sensitive(task)
             lines.extend(
                 [
                     "",
@@ -543,6 +562,22 @@ def nudge_report(report: dict[str, Any]) -> str:
     )
 
     return "\n".join(lines)
+
+
+def _redact_incidents(report: dict[str, Any]) -> dict[str, Any]:
+    """Copy of the report with secret-bearing command text redacted."""
+    redacted = dict(report)
+    incidents = redacted.get("incidents")
+    if isinstance(incidents, list):
+        clean = []
+        for inc in incidents:
+            if isinstance(inc, dict):
+                inc = dict(inc)
+                if isinstance(inc.get("command"), str):
+                    inc["command"] = redact_sensitive(inc["command"])
+            clean.append(inc)
+        redacted["incidents"] = clean
+    return redacted
 
 
 def main() -> int:
@@ -606,12 +641,19 @@ def main() -> int:
         print(nudge_report(report))
         return 0
 
+    report = _redact_incidents(report)
     text = json.dumps(report, indent=2)
     print(text)
     if args.output:
         out = Path(args.output)
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(text + "\n", encoding="utf-8")
+        fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        os.fchmod(fd, 0o600)
+        handle = os.fdopen(fd, "w", encoding="utf-8")
+        try:
+            handle.write(text + "\n")
+        finally:
+            handle.close()
     return 0
 
 

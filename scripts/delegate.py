@@ -77,13 +77,21 @@ def estimate_tokens(text: str) -> int:
     return max(1, int(len(text.split()) * 1.3))
 
 
-def call(cmd: list[str], timeout: int) -> tuple[int, str, str, float]:
+def call(
+    cmd: list[str], timeout: int, input_text: str | None = None
+) -> tuple[int, str, str, float]:
     start = time.perf_counter()
     env = os.environ.copy()
     env["KIMI_DELEGATE_ACTIVE"] = "1"
     try:
         proc = subprocess.run(
-            cmd, capture_output=True, text=True, timeout=timeout, check=False, env=env
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+            env=env,
+            input=input_text,
         )
         latency_ms = (time.perf_counter() - start) * 1000.0
         return proc.returncode, proc.stdout, proc.stderr, latency_ms
@@ -501,14 +509,20 @@ def _safe_context_file(context_file: str | None, repo_root: Path) -> str | None:
 def build_envelope(task: str, context_file: str | None) -> dict:
     cmd = [
         str(script_root() / "plan_prompt.py"),
-        f"--task={task}",
+        "--task",
+        "-",
     ]
     if context_file:
         cmd += ["--context-file", context_file]
 
     try:
         proc = subprocess.run(
-            cmd, capture_output=True, text=True, check=False, timeout=30
+            cmd,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=30,
+            input=task,
         )
     except subprocess.TimeoutExpired:
         raise RuntimeError("plan_prompt.py timed out after 30s") from None
@@ -766,7 +780,7 @@ def run_delegate(
     )
 
     if shutil.which("pi-kimi-subagent") is not None:
-        cmd = ["pi-kimi-subagent", prompt]
+        cmd = ["pi-kimi-subagent"]
         primary_model_used = "pi-kimi-subagent:default"
     else:
         if shutil.which("pi") is None:
@@ -790,7 +804,6 @@ def run_delegate(
             "--thinking",
             str(config.get("thinking", "medium")),
             "--print",
-            prompt,
         ]
         primary_model_used = f"{config.get('provider', 'kimi-coding')}:{model}"
 
@@ -812,7 +825,9 @@ def run_delegate(
     agent_end_warning_seen = False
 
     while retry_count <= max_retries:
-        rc, out, err, attempt_latency_ms = call(cmd, timeout=timeout_seconds)
+        rc, out, err, attempt_latency_ms = call(
+            cmd, timeout=timeout_seconds, input_text=prompt
+        )
         attempt_rcs.append(rc)
         attempt_latencies.append(round(attempt_latency_ms, 2))
         latency_ms += attempt_latency_ms
@@ -1176,7 +1191,7 @@ def main() -> int:
     if task == "-":
         piped = os.environ.get("KIMI_DELEGATE_TASK", "")
         if piped:
-            task = piped.strip("\"'").strip()
+            task = piped
         elif not sys.stdin.isatty():
             stdin_text = sys.stdin.read().strip()
             task = stdin_text or task

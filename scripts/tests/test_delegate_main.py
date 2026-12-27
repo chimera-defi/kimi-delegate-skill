@@ -71,7 +71,7 @@ def test_auth_error_exits_126_without_fallback(tmp_path: Path) -> None:
 
     calls: list = []
 
-    def fake_call(cmd, timeout):
+    def fake_call(cmd, timeout, input_text=None):
         calls.append(cmd)
         if any("fallback.py" in str(c) for c in cmd):
             return (0, "# Result\nok\n## Evidence\n-\n## Next steps\n-", "", 1.0)
@@ -129,7 +129,7 @@ def test_call_passes_kimi_delegate_active_env() -> None:
 
     captured_env: dict = {}
 
-    def fake_run(cmd, *, capture_output, text, timeout, check, env):
+    def fake_run(cmd, *, capture_output, text, timeout, check, env, input=None):
         captured_env.update(env or {})
         result = unittest.mock.MagicMock()
         result.returncode = 0
