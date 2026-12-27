@@ -8,9 +8,13 @@ import json
 import os
 import re
 import shlex
+import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from redaction import redact_sensitive
 
 try:
     from repo_scan import iter_workspace_repos, repo_label
@@ -518,6 +522,7 @@ def nudge_report(report: dict[str, Any]) -> str:
         latest = incidents[-1]
         task = extract_task_from_raw(latest.get("command", ""))
         if task:
+            task = redact_sensitive(task)
             lines.extend(
                 [
                     "",
@@ -543,6 +548,22 @@ def nudge_report(report: dict[str, Any]) -> str:
     )
 
     return "\n".join(lines)
+
+
+def _redact_incidents(report: dict[str, Any]) -> dict[str, Any]:
+    """Copy of the report with secret-bearing command text redacted."""
+    redacted = dict(report)
+    incidents = redacted.get("incidents")
+    if isinstance(incidents, list):
+        clean = []
+        for inc in incidents:
+            if isinstance(inc, dict):
+                inc = dict(inc)
+                if isinstance(inc.get("command"), str):
+                    inc["command"] = redact_sensitive(inc["command"])
+            clean.append(inc)
+        redacted["incidents"] = clean
+    return redacted
 
 
 def main() -> int:
@@ -606,6 +627,7 @@ def main() -> int:
         print(nudge_report(report))
         return 0
 
+    report = _redact_incidents(report)
     text = json.dumps(report, indent=2)
     print(text)
     if args.output:
