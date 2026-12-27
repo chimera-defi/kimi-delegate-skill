@@ -71,6 +71,7 @@ def record_event(repo_root: Path, payload: dict[str, Any]) -> None:
 def _append_jsonl(path: Path, payload: dict[str, Any]) -> None:
     """Append one JSON line, owner-only so task text never lands world-readable."""
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    os.fchmod(fd, 0o600)
     handle = os.fdopen(fd, "a", encoding="utf-8")
     try:
         handle.write(json.dumps(payload, sort_keys=True) + "\n")

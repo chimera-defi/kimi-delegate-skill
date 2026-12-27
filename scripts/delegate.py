@@ -387,6 +387,7 @@ def save_task_to_history(repo_root: Path, task: str) -> None:
     }
     with _history_lock:
         fd = os.open(history_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        os.fchmod(fd, 0o600)
         handle = os.fdopen(fd, "a", encoding="utf-8")
         try:
             handle.write(json.dumps(entry) + "\n")
@@ -864,6 +865,7 @@ def run_delegate(
             )
             envelope_path.parent.mkdir(parents=True, exist_ok=True)
             fd = os.open(envelope_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            os.fchmod(fd, 0o600)
             handle = os.fdopen(fd, "w", encoding="utf-8")
             try:
                 handle.write(envelope_text + "\n")
