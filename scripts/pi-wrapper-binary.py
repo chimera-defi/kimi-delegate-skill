@@ -78,7 +78,13 @@ def find_real_pi() -> str:
     if is_executable(real_pi):
         return real_pi
 
-    for candidate in ["/root/.local/bin/pi.real", "/usr/local/bin/pi", "/usr/bin/pi"]:
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    for candidate in [
+        os.path.join(script_dir, "pi.real"),
+        "/root/.local/bin/pi.real",
+        "/usr/local/bin/pi",
+        "/usr/bin/pi",
+    ]:
         if is_executable(candidate):
             return candidate
 
@@ -98,7 +104,9 @@ def find_real_pi_kimi_subagent() -> str:
     if is_executable(real_subagent):
         return real_subagent
 
+    script_dir = os.path.dirname(os.path.abspath(__file__))
     for candidate in [
+        os.path.join(script_dir, "pi-kimi-subagent.real"),
         "/root/.local/bin/pi-kimi-subagent.real",
         "/usr/local/bin/pi-kimi-subagent",
         "/usr/bin/pi-kimi-subagent",
@@ -151,8 +159,12 @@ def is_machine_protocol_call(args: list[str]) -> bool:
 
 def extract_task_text(args: list[str]) -> str | None:
     """Best-effort task extraction for interactive raw pi usage."""
-    # Common form: pi ... --print "task"
+    # Common form: pi ... --print "task" or --print="task"
     for i, arg in enumerate(args):
+        if arg.startswith("--print="):
+            candidate = arg.split("=", 1)[1]
+            if candidate and not candidate.startswith("-"):
+                return candidate
         if arg == "--print" and i + 1 < len(args):
             candidate = args[i + 1]
             # Skip if the next arg is another flag (e.g., --print --check)
@@ -227,9 +239,11 @@ if args and any(arg in args for arg in {"--help", "-h", "--version"}):
     )
     sys.exit(1)
 
-# Pattern: pi --provider kimi-coding ...
+# Pattern: pi --provider kimi-coding ... or --provider=kimi-coding
 for i, arg in enumerate(args):
     if arg == "--provider" and i + 1 < len(args) and args[i + 1] == "kimi-coding":
+        is_kimi = True
+    elif arg == "--provider=kimi-coding":
         is_kimi = True
 
 # Pattern: pi-kimi-subagent ...

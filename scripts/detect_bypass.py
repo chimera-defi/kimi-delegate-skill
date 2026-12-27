@@ -35,7 +35,7 @@ DELEGATE_CMD_RE = re.compile(
 _INVOKE_PREFIX = r"(?:^(?:[A-Z_]+=\S+\s+)*|(?:&&|\|\||;|\|)\s+|\bsudo\s+)"
 KIMI_SUBAGENT_RE = re.compile(
     _INVOKE_PREFIX + r"pi-kimi-subagent\b"
-    r"|" + _INVOKE_PREFIX + r"pi\s+--provider\s+kimi-coding\b",
+    r"|" + _INVOKE_PREFIX + r"pi\s+--provider(?:=|\s+)kimi-coding\b",
     re.IGNORECASE,
 )
 MACHINE_PROTOCOL_RE = re.compile(

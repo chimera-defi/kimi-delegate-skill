@@ -105,6 +105,9 @@ pi() {
         if [[ "$arg" == "--provider" ]]; then
             in_provider=true
         fi
+        if [[ "$arg" == "--provider=kimi-coding" ]]; then
+            is_kimi=true
+        fi
     done
 
     # Also detect pi-kimi-subagent direct calls
@@ -132,7 +135,9 @@ pi() {
         if [[ -z "$task_arg" ]]; then
             # Look for quoted string or last positional arg
             for arg in "$@"; do
-                if [[ "$arg" != --* && "$arg" != "pi" && "$arg" != "pi-kimi-subagent" ]]; then
+                if [[ "$arg" == --print=* ]]; then
+                    task_arg="${arg#--print=}"
+                elif [[ "$arg" != --* && "$arg" != "pi" && "$arg" != "pi-kimi-subagent" ]]; then
                     task_arg="$arg"
                 fi
             done
