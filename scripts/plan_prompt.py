@@ -86,6 +86,15 @@ def main() -> int:
     )
     args = parser.parse_args()
 
+    if args.task == "-":
+        # Read the task from stdin so secret-bearing task text never travels
+        # through a world-readable argv (see pi-wrapper-binary.py transport note).
+        piped = sys.stdin.read()
+        if not piped.strip():
+            print("error: --task - requires a task piped on stdin", file=sys.stderr)
+            return 2
+        args.task = piped.strip("\"'").strip()
+
     context_text = ""
     if args.context_file:
         context_path = Path(args.context_file)

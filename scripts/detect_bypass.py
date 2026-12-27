@@ -611,7 +611,12 @@ def main() -> int:
     if args.output:
         out = Path(args.output)
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(text + "\n", encoding="utf-8")
+        fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        handle = os.fdopen(fd, "w", encoding="utf-8")
+        try:
+            handle.write(text + "\n")
+        finally:
+            handle.close()
     return 0
 
 

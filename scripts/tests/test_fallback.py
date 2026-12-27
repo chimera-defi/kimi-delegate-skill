@@ -141,11 +141,12 @@ class TestRunWithTimeout:
 
 
 class TestRunPi:
-    def _capture_cmd(self, mod, provider: str, model: str) -> list[str]:
+    def _capture_cmd(self, mod, provider: str, model: str) -> dict:
         captured: dict = {}
 
-        def fake_run(cmd, timeout, env):
+        def fake_run(cmd, timeout, env, input_text=None):
             captured["cmd"] = cmd
+            captured["input_text"] = input_text
             r = unittest.mock.MagicMock()
             r.returncode = 0
             r.stdout = ""
@@ -154,26 +155,29 @@ class TestRunPi:
 
         with unittest.mock.patch.object(mod, "_run_with_timeout", side_effect=fake_run):
             mod.run_pi("PROMPT", provider, model, timeout=30)
-        return captured["cmd"]
+        return captured
 
     def test_includes_provider_and_model(self) -> None:
         mod = _load()
-        cmd = self._capture_cmd(mod, "openai", "gpt-5")
+        captured = self._capture_cmd(mod, "openai", "gpt-5")
+        cmd = captured["cmd"]
         assert "--provider" in cmd
         assert cmd[cmd.index("--provider") + 1] == "openai"
         assert "--model" in cmd
         assert cmd[cmd.index("--model") + 1] == "gpt-5"
 
-    def test_prompt_is_last_arg(self) -> None:
+    def test_prompt_travels_on_stdin_not_argv(self) -> None:
         mod = _load()
-        cmd = self._capture_cmd(mod, "openai", "gpt-5")
-        assert cmd[-1] == "PROMPT"
+        captured = self._capture_cmd(mod, "openai", "gpt-5")
+        cmd = captured["cmd"]
+        assert "PROMPT" not in cmd
+        assert captured["input_text"] == "PROMPT"
 
     def test_sets_kimi_delegate_active_env(self) -> None:
         mod = _load()
         seen_env: dict = {}
 
-        def fake_run(cmd, timeout, env):
+        def fake_run(cmd, timeout, env, input_text=None):
             seen_env.update(env)
             r = unittest.mock.MagicMock()
             r.returncode = 0

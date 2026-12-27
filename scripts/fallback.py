@@ -86,20 +86,16 @@ def run_codex(
 
 
 def run_pi(
-    prompt: str, provider: str, model: str, timeout: int
+    prompt: str, provider: str, model: str | None, timeout: int
 ) -> subprocess.CompletedProcess[str]:
-    cmd = [
-        "pi",
-        "--provider",
-        provider,
-        "--model",
-        model,
-        "--print",
-        prompt,
-    ]
+    cmd = ["pi", "--print"]
+    if model and str(model).strip().lower() not in ("default", "spark", "null", "none"):
+        cmd += ["--provider", str(provider), "--model", str(model)]
     env = os.environ.copy()
     env["KIMI_DELEGATE_ACTIVE"] = "1"
-    return _run_with_timeout(cmd, timeout, env)
+    # Prompt travels on stdin (like the codex engine) so secret-bearing
+    # envelopes never appear in a world-readable argv.
+    return _run_with_timeout(cmd, timeout, env, input_text=prompt)
 
 
 def main() -> int:
