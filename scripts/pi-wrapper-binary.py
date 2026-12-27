@@ -90,12 +90,31 @@ def find_real_pi() -> str:
 
     path_dirs = os.environ.get("PATH", "").split(os.pathsep)
     our_dir = os.path.dirname(os.path.abspath(__file__))
+    uid = os.getuid()
     for directory in path_dirs:
+        if not directory:
+            continue
         if directory == our_dir or directory == os.path.dirname(our_dir):
             continue
+        try:
+            dir_stat = os.stat(directory)
+        except OSError:
+            continue
+        # Never trust a PATH entry another user can write to: a planted `pi`
+        # there would receive every forwarded argv (secrets included).
+        if dir_stat.st_mode & 0o022:
+            continue
+        if dir_stat.st_uid not in (uid, 0):
+            continue
         candidate = os.path.join(directory, "pi")
-        if is_executable(candidate):
-            return candidate
+        if not is_executable(candidate):
+            continue
+        try:
+            if os.path.samefile(candidate, __file__):
+                continue
+        except OSError:
+            continue
+        return candidate
     return ""
 
 
@@ -307,9 +326,11 @@ if is_kimi:
         )
         task_text = task_text.strip("\"'").strip()
         kd = resolve_kd()
-        # Use equals form so tasks that begin with dashes are treated as values.
+        # Transport the task out-of-band (env, same-user only) instead of argv so
+        # secret-bearing task text never appears in a world-readable /proc cmdline.
         os.environ["KIMI_DELEGATE_DEPTH"] = str(_depth + 1)
-        os.execvp(kd, [kd, f"--task={task_text}"])
+        os.environ["KIMI_DELEGATE_TASK"] = task_text
+        os.execvp(kd, [kd, "--task", "-"])
     else:
         sys.stderr.write(
             "[kimi-delegate] Intercepted raw pi call but could not extract task.\n"

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 import uuid
@@ -64,8 +65,18 @@ def record_event(repo_root: Path, payload: dict[str, Any]) -> None:
     path = events_path(repo_root)
     path.parent.mkdir(parents=True, exist_ok=True)
     _maybe_rotate(path)
-    with path.open("a", encoding="utf-8") as handle:
+    _append_jsonl(path, payload)
+
+
+def _append_jsonl(path: Path, payload: dict[str, Any]) -> None:
+    """Append one JSON line, owner-only so task text never lands world-readable."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    os.fchmod(fd, 0o600)
+    handle = os.fdopen(fd, "a", encoding="utf-8")
+    try:
         handle.write(json.dumps(payload, sort_keys=True) + "\n")
+    finally:
+        handle.close()
 
 
 def load_events(repo_root: Path, days: int | None = None) -> list[dict[str, Any]]:
@@ -258,10 +269,15 @@ def main() -> int:
     if args.command == "record":
         meta: dict[str, Any] = {}
         if args.meta:
-            try:
-                meta = json.loads(args.meta)
-            except json.JSONDecodeError:
-                meta = {"raw": args.meta}
+            if args.meta == "-":
+                meta_text = sys.stdin.read()
+            else:
+                meta_text = args.meta
+            if meta_text.strip():
+                try:
+                    meta = json.loads(meta_text)
+                except json.JSONDecodeError:
+                    meta = {"raw": meta_text}
 
         payload = {
             "uuid": args.event_uuid or uuid.uuid4().hex,

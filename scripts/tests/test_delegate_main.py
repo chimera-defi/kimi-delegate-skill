@@ -171,6 +171,7 @@ def test_failed_run_records_goal_for_retry(tmp_path: Path) -> None:
     def fake_record_run(cmd, **kwargs):
         if any("kimi_delegate_telemetry.py" in str(c) for c in cmd):
             recorded["cmd"] = cmd
+            recorded["input"] = kwargs.get("input", "")
             result = unittest.mock.MagicMock()
             result.returncode = 0
             result.stdout = ""
@@ -206,7 +207,7 @@ def test_failed_run_records_goal_for_retry(tmp_path: Path) -> None:
 
     assert rc == 1
     cmd = recorded["cmd"]
-    meta = json.loads(cmd[cmd.index("--meta") + 1])
+    meta = json.loads(recorded["input"])
     events = tmp_path / "artifacts" / "kimi-delegate" / "events.jsonl"
     events.parent.mkdir(parents=True, exist_ok=True)
     events.write_text(
