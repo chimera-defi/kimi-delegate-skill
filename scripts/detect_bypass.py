@@ -44,9 +44,44 @@ MACHINE_PROTOCOL_RE = re.compile(
 )
 
 
+def _quoted_spans(text: str) -> list[tuple[int, int]]:
+    """Spans (start, end) of single/double-quoted regions, quotes included."""
+    spans: list[tuple[int, int]] = []
+    i = 0
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if ch in ("'", '"'):
+            quote = ch
+            j = i + 1
+            while j < n:
+                if quote == '"' and text[j] == "\\":
+                    j += 2
+                    continue
+                if text[j] == quote:
+                    spans.append((i, j + 1))
+                    i = j + 1
+                    break
+                j += 1
+            else:
+                spans.append((i, n))
+                break
+            continue
+        i += 1
+    return spans
+
+
 def is_machine_protocol_call(command: str) -> bool:
-    """Structured pi runner calls are not wrapper bypasses."""
-    return bool(MACHINE_PROTOCOL_RE.search(command))
+    """Structured pi runner calls are not wrapper bypasses.
+
+    Flags inside quoted strings (task text, echo literals) do not count:
+    only actual argv flags do.
+    """
+    spans = _quoted_spans(command)
+    for m in MACHINE_PROTOCOL_RE.finditer(command):
+        if not any(a <= m.start() < b for a, b in spans):
+            return True
+    return False
 
 
 def is_false_positive_command(command: str) -> bool:
