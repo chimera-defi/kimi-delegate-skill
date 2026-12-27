@@ -25,7 +25,7 @@ def repo_root_from_script() -> Path:
         )
         if proc.returncode == 0 and proc.stdout.strip():
             return Path(proc.stdout.strip())
-    except (FileNotFoundError, subprocess.TimeoutExpired):
+    except (OSError, subprocess.TimeoutExpired):
         pass
     return Path(__file__).resolve().parents[1]
 
