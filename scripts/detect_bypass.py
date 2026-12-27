@@ -390,7 +390,11 @@ def detect_bypasses(
                         continue
                     if item.get("type") == "tool_use" and item.get("name") == "Bash":
                         cmd = item.get("input", {}).get("command", "")
-                        if isinstance(cmd, str) and DELEGATE_CMD_RE.search(cmd):
+                        if not isinstance(cmd, str):
+                            continue
+                        if is_false_positive_command(cmd) or is_machine_protocol_call(cmd):
+                            continue
+                        if DELEGATE_CMD_RE.search(cmd):
                             total_delegate += 1
 
     for session_file in iter_codex_session_files(cutoff_ts):
@@ -404,6 +408,8 @@ def detect_bypasses(
             except OSError:
                 continue
         for cmd in iter_codex_commands(session_file):
+            if is_false_positive_command(cmd) or is_machine_protocol_call(cmd):
+                continue
             if DELEGATE_CMD_RE.search(cmd):
                 total_delegate += 1
 
