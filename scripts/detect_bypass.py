@@ -505,6 +505,33 @@ def extract_task_from_raw(command: str) -> str | None:
     return None
 
 
+def _incident_ts(incident: dict[str, Any]) -> float | None:
+    ts = incident.get("timestamp")
+    if not isinstance(ts, str) or not ts:
+        return None
+    try:
+        parsed = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.timestamp()
+
+
+def _latest_incident(incidents: list[dict[str, Any]]) -> dict[str, Any]:
+    best: dict[str, Any] | None = None
+    best_key: tuple[int, float, int] | None = None
+    for idx, inc in enumerate(incidents):
+        if not isinstance(inc, dict):
+            continue
+        ts = _incident_ts(inc)
+        key = (1, ts, idx) if ts is not None else (0, 0.0, idx)
+        if best_key is None or key > best_key:
+            best_key = key
+            best = inc
+    return best if best is not None else incidents[-1]
+
+
 def nudge_report(report: dict[str, Any]) -> str:
     """Generate a human-readable nudge message from bypass report."""
     total = report["total_raw_kimi_calls"]
@@ -533,7 +560,7 @@ def nudge_report(report: dict[str, Any]) -> str:
     # Auto-convert: show exact kd command for the most recent bypass
     incidents = report.get("incidents", [])
     if incidents:
-        latest = incidents[-1]
+        latest = _latest_incident(incidents)
         task = extract_task_from_raw(latest.get("command", ""))
         if task:
             task = redact_sensitive(task)
