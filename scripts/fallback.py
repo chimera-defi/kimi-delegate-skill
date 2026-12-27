@@ -89,8 +89,10 @@ def run_pi(
     prompt: str, provider: str, model: str | None, timeout: int
 ) -> subprocess.CompletedProcess[str]:
     cmd = ["pi", "--print"]
+    if provider and str(provider).strip():
+        cmd += ["--provider", str(provider)]
     if model and str(model).strip().lower() not in ("default", "spark", "null", "none"):
-        cmd += ["--provider", str(provider), "--model", str(model)]
+        cmd += ["--model", str(model)]
     env = os.environ.copy()
     env["KIMI_DELEGATE_ACTIVE"] = "1"
     # Prompt travels on stdin (like the codex engine) so secret-bearing
