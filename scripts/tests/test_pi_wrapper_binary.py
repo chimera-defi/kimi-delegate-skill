@@ -211,3 +211,35 @@ def test_machine_protocol_call_passthrough_to_real_pi(tmp_path: Path) -> None:
     assert proc.returncode == 0
     assert proc.stdout.startswith("REAL:")
     assert "KD:" not in proc.stdout
+
+
+def test_equals_provider_form_is_intercepted(tmp_path: Path) -> None:
+    kd = tmp_path / "kd"
+    _write_executable(
+        kd,
+        "#!/usr/bin/env bash\nprintf '%s\\n' \"$@\"\n",
+    )
+
+    pi = _make_wrapper_link(tmp_path, "pi")
+    env = {
+        **os.environ,
+        "KIMI_DELEGATE_SCRIPT": str(kd),
+        "PI_REAL_BINARY": "/bin/echo",
+        "PI_KIMI_SUBAGENT_REAL_BINARY": "/bin/echo",
+    }
+
+    proc = subprocess.run(
+        [
+            str(pi),
+            "--provider=kimi-coding",
+            "--model=k2p6",
+            "--print=some-task-here",
+        ],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+
+    assert proc.returncode == 0
+    assert proc.stdout.strip() == "--task=some-task-here"
