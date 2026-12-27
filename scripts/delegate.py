@@ -1191,7 +1191,7 @@ def main() -> int:
     if task == "-":
         piped = os.environ.get("KIMI_DELEGATE_TASK", "")
         if piped:
-            task = piped.strip("\"'").strip()
+            task = piped
         elif not sys.stdin.isatty():
             stdin_text = sys.stdin.read().strip()
             task = stdin_text or task
