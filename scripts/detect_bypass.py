@@ -470,20 +470,34 @@ def detect_bypasses(
     }
 
 
+_QUOTED_ARG = r'(?:"((?:[^"\\]|\\.)*)"|\'([^\']*)\')'
+
+
+def _quoted_task(match: re.Match[str] | None) -> str | None:
+    if not match:
+        return None
+    double, single = match.group(1), match.group(2)
+    if double is not None:
+        return re.sub(r'\\(["\\])', r'\1', double)
+    return single
+
+
 def extract_task_from_raw(command: str) -> str | None:
     """Extract the task/prompt text from a raw pi command for auto-convert."""
     # Pattern: pi --provider kimi-coding --print "task text"
-    m = re.search(r'--print\s+["\']([^"\']+)["\']', command)
-    if m:
-        return m.group(1)
+    task = _quoted_task(re.search(r"--print\s+" + _QUOTED_ARG, command))
+    if task is not None:
+        return task
     # Pattern: pi-kimi-subagent "task text"
-    m = re.search(r'pi-kimi-subagent\s+["\']([^"\']+)["\']', command)
-    if m:
-        return m.group(1)
+    task = _quoted_task(re.search(r"pi-kimi-subagent\s+" + _QUOTED_ARG, command))
+    if task is not None:
+        return task
     # Pattern: pi --provider kimi-coding --model k2p6 "task text"
-    m = re.search(r'pi\s+(?:--\w+\s+\S+\s+)*["\']([^"\']+)["\']', command)
-    if m:
-        return m.group(1)
+    task = _quoted_task(
+        re.search(r"pi\s+(?:--\w+\s+\S+\s+)*" + _QUOTED_ARG, command)
+    )
+    if task is not None:
+        return task
     return None
 
 
