@@ -49,6 +49,8 @@ def test_bypass_cli_counts_wrapped_codex_delegates(tmp_path: Path) -> None:
             for cmd in (
                 "kimi-delegate --task 'wrapped call'",
                 "pi --provider kimi-coding --print 'bypass'",
+                "grep -r kimi-delegate .",
+                "git commit -m 'kimi-delegate docs'",
             )
         )
         + "\n",
