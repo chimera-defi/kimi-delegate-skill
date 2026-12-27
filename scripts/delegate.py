@@ -208,7 +208,10 @@ def show_history(repo_root: Path, limit: int = 10) -> None:
                 entry = json.loads(line)
                 ts = entry.get("timestamp", "")[:19]
                 task = entry.get("task", "")
-                print(f"  {ts}  {task[:60]}{'...' if len(task) > 60 else ''}")
+                print(
+                    f"  {ts}  {_redact_sensitive(task)[:60]}"
+                    f"{'...' if len(task) > 60 else ''}"
+                )
             except json.JSONDecodeError:
                 continue
     except OSError:
@@ -728,7 +731,7 @@ def run_delegate(
                     "To fix:\n"
                     "  1. Check auth: pi --provider kimi-coding --login\n"
                     "  2. Verify:      kd --health\n"
-                    f"  3. Then retry:  kd --task {shlex.quote(task)}\n"
+                    f"  3. Then retry:  kd --task {shlex.quote(_redact_sensitive(task))}\n"
                     "\n"
                     f"This fast-fail prevented a {compute_timeout(120, 'default', config, routing, {'files': 0, 'mb': 0})}s timeout and saved credits.",
                     flush=True,
@@ -862,7 +865,7 @@ def run_delegate(
                 "Steps to resume manually:\n"
                 "  1. Run the auth flow for your provider (e.g., `pi --provider kimi-coding --login`)\n"
                 "  2. Or run: `kd --check` (or `kimi-delegate --check`) to verify session state\n"
-                f"  3. Then re-run this task: kimi-delegate --task {shlex.quote(task)}\n"
+                f"  3. Then re-run this task: kimi-delegate --task {shlex.quote(_redact_sensitive(task))}\n"
                 "\n"
                 f"Raw stderr:\n{_redact_sensitive(last_stderr)}\n",
                 flush=True,
@@ -1010,7 +1013,7 @@ def run_delegate(
             flush=True,
         )
 
-    print(out.rstrip())
+    print(_redact_sensitive(out.rstrip()))
     if show_cost:
         # Rough cost estimate: parent tokens would cost ~10x more than delegate output
         parent_cost = parent_tokens * 0.00001  # $10 per 1M tokens
@@ -1072,7 +1075,10 @@ def run_batch(
 
     def _run_one(item: tuple[int, str, str | None, str | None]) -> dict[str, Any]:
         i, task, line_context, line_class = item
-        print(f"\n{'=' * 60}\n[batch {i}/{len(lines)}] {task}\n{'=' * 60}", flush=True)
+        print(
+            f"\n{'=' * 60}\n[batch {i}/{len(lines)}] {_redact_sensitive(task)}\n{'=' * 60}",
+            flush=True,
+        )
         rc = run_delegate(
             task,
             line_context,
@@ -1103,8 +1109,13 @@ def run_batch(
                     result = future.result()
                 except Exception as exc:
                     item = futures[future]
+                    task_label = (
+                        _redact_sensitive(item[1])
+                        if isinstance(item, (list, tuple)) and len(item) > 1
+                        else _redact_sensitive(str(item))
+                    )
                     print(
-                        f"error: batch task {item[1] if isinstance(item, (list, tuple)) else item} raised: {exc}",
+                        f"error: batch task {task_label} raised: {exc}",
                         flush=True,
                     )
                     result = {"rc": 1}
@@ -1284,7 +1295,9 @@ def main() -> int:
         task, auto_class = tpl_result
         if not args.task_class:
             args.task_class = auto_class
-        print(f"📋 Using template '{args.template}': {task}", flush=True)
+        print(
+            f"📋 Using template '{args.template}': {_redact_sensitive(task)}", flush=True
+        )
 
     if args.suggest and not task:
         suggestion = suggest_task_from_git(repo_root, config)
@@ -1292,7 +1305,9 @@ def main() -> int:
             task, auto_class = suggestion
             if not args.task_class:
                 args.task_class = auto_class
-            print(f"💡 Suggested task: {task}", flush=True)
+            print(
+                f"💡 Suggested task: {_redact_sensitive(task)}", flush=True
+            )
         else:
             print("warning: could not auto-suggest task from git status.", flush=True)
 
@@ -1301,7 +1316,7 @@ def main() -> int:
         if not task:
             print("error: no previous task in history. Run a task first.", flush=True)
             return 2
-        print(f"🔄 Re-running last task: {task}", flush=True)
+        print(f"🔄 Re-running last task: {_redact_sensitive(task)}", flush=True)
 
     if args.retry and not task:
         task = load_last_failed_task(repo_root)
@@ -1311,7 +1326,7 @@ def main() -> int:
                 flush=True,
             )
             return 2
-        print(f"🔁 Retrying last failed task: {task}", flush=True)
+        print(f"🔁 Retrying last failed task: {_redact_sensitive(task)}", flush=True)
 
     if args.interactive or (
         not task

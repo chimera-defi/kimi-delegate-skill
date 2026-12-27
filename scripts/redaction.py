@@ -8,7 +8,7 @@ _TOKEN_VALUE = r"[A-Za-z0-9._~+/=-]{20,}"
 _QUOTE = r"""["']?"""
 
 _PATTERNS = [
-    (rf"(?i)(bearer\s+{_QUOTE}){_TOKEN_VALUE}", r"\1<REDACTED>"),
+    (rf"(?i)(bearer\s*[:=]?\s*{_QUOTE}){_TOKEN_VALUE}", r"\1<REDACTED>"),
     (
         rf"""(?i)(token["']?\s*[=:]\s*{_QUOTE}){_TOKEN_VALUE}""",
         r"\1<REDACTED>",
