@@ -634,6 +634,7 @@ def main() -> int:
         out = Path(args.output)
         out.parent.mkdir(parents=True, exist_ok=True)
         fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        os.fchmod(fd, 0o600)
         handle = os.fdopen(fd, "w", encoding="utf-8")
         try:
             handle.write(text + "\n")

@@ -93,7 +93,7 @@ def main() -> int:
         if not piped.strip():
             print("error: --task - requires a task piped on stdin", file=sys.stderr)
             return 2
-        args.task = piped.strip("\"'").strip()
+        args.task = piped.rstrip("\r\n")
 
     context_text = ""
     if args.context_file:
