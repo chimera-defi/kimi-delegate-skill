@@ -123,6 +123,13 @@ def is_false_positive_command(command: str) -> bool:
         if not chained:
             return True
     if _is_help_probe(stripped):
+        segs = _split_chain_outside_quotes(stripped)[1:]
+        for seg in segs:
+            seg = seg.lstrip()
+            if _is_help_probe(seg):
+                continue
+            if KIMI_SUBAGENT_RE.search(seg):
+                return False
         return True
     return False
 
@@ -136,7 +143,12 @@ def _is_help_probe(seg: str) -> bool:
             break
         s = s[m.end() :]
     s = re.sub(r"--provider=", "--provider ", s, count=1)
-    return s.startswith(("pi-kimi-subagent --help", "pi --provider kimi-coding --help"))
+    return bool(
+        re.match(
+            r"pi-kimi-subagent --help(?![A-Za-z0-9-])|pi --provider kimi-coding --help(?![A-Za-z0-9-])",
+            s,
+        )
+    )
 
 
 def _split_chain_outside_quotes(s: str) -> list[str]:
