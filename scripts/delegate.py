@@ -958,11 +958,13 @@ def run_delegate(
         "--status",
         status,
         "--task-class",
-        str(task_class),
+        _redact_sensitive(str(task_class)),
         "--model-used",
-        primary_model_used
-        if not fallback_used
-        else f"fallback:{config.get('fallback_engine')}:{config.get('fallback_model') or 'default'}",
+        _redact_sensitive(
+            primary_model_used
+            if not fallback_used
+            else f"fallback:{config.get('fallback_engine')}:{config.get('fallback_model') or 'default'}"
+        ),
         "--parent-context-tokens",
         str(parent_tokens),
         "--delegate-input-tokens",
