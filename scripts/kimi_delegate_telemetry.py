@@ -14,6 +14,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from redaction import redact_sensitive
+
 
 def repo_root_from_script() -> Path:
     try:
@@ -194,22 +197,28 @@ def summarize(events: list[dict[str, Any]]) -> dict[str, Any]:
         else 0.0
     )
 
+    def _safe(counts: Counter) -> dict[str, int]:
+        merged: Counter = Counter()
+        for k, v in counts.items():
+            merged[redact_sensitive(str(k))] += v
+        return dict(merged)
+
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "delegate_calls": calls,
-        "status": dict(by_status),
-        "task_classes": dict(by_task_class),
-        "models": dict(by_model),
+        "status": _safe(by_status),
+        "task_classes": _safe(by_task_class),
+        "models": _safe(by_model),
         "fallback_rate_pct": round((fallback_count * 100.0 / calls), 2)
         if calls
         else 0.0,
-        "fallback_reasons": dict(fallback_reasons),
-        "error_categories": dict(error_categories),
-        "provider_warnings": dict(provider_warnings),
+        "fallback_reasons": _safe(fallback_reasons),
+        "error_categories": _safe(error_categories),
+        "provider_warnings": _safe(provider_warnings),
         "auth_errors": auth_errors,
         "timeouts": timeouts,
         "timeouts_in_large_repos": timeout_by_large_repo,
-        "repo_scale_distribution": dict(by_repo_scale),
+        "repo_scale_distribution": _safe(by_repo_scale),
         "avg_latency_ms": round(total_latency / latency_count, 2)
         if latency_count
         else 0.0,

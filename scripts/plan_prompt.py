@@ -6,8 +6,40 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
+
+
+def _repo_boundary() -> Path:
+    try:
+        proc = subprocess.run(
+            ["git", "rev-parse", "--show-toplevel"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=5,
+        )
+        if proc.returncode == 0 and proc.stdout.strip():
+            return Path(proc.stdout.strip()).resolve()
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    return Path.cwd().resolve()
+
+
+def _context_within_boundary(context_file: str) -> bool:
+    try:
+        path = Path(context_file).resolve()
+    except OSError:
+        return False
+    allowed = [_repo_boundary(), Path.cwd().resolve(), Path(__file__).resolve().parent.parent]
+    for base in allowed:
+        try:
+            path.relative_to(base)
+            return True
+        except ValueError:
+            continue
+    return False
 
 
 TASK_CLASS_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
@@ -99,6 +131,12 @@ def main() -> int:
     if args.context_file:
         context_path = Path(args.context_file)
         if context_path.exists():
+            if not _context_within_boundary(args.context_file):
+                print(
+                    f"error: context file escapes repo boundary: {context_path}",
+                    file=sys.stderr,
+                )
+                return 2
             context_text = context_path.read_text(encoding="utf-8", errors="ignore")
         else:
             print(f"warning: context file not found: {context_path}", file=sys.stderr)

@@ -12,6 +12,9 @@ import sys
 from functools import lru_cache
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from redaction import redact_sensitive
+
 
 @lru_cache(maxsize=1)
 def codex_supports_sandbox() -> bool:
@@ -137,10 +140,10 @@ def main() -> int:
         proc = run_pi(prompt, args.provider, args.model, args.timeout)
 
     if proc.returncode != 0:
-        sys.stderr.write(proc.stderr)
+        sys.stderr.write(redact_sensitive(proc.stderr or ""))
         return proc.returncode
 
-    sys.stdout.write(proc.stdout)
+    sys.stdout.write(redact_sensitive(proc.stdout or ""))
     return 0
 
 
