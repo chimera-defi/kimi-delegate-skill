@@ -116,9 +116,7 @@ def is_false_positive_command(command: str) -> bool:
         chained = []
         for seg in _split_chain_outside_quotes(stripped)[1:]:
             seg = seg.lstrip()
-            if seg.startswith(
-                ("pi-kimi-subagent --help", "pi --provider kimi-coding --help")
-            ):
+            if _is_help_probe(seg):
                 continue
             if KIMI_SUBAGENT_RE.search(seg):
                 chained.append(seg)
@@ -129,6 +127,18 @@ def is_false_positive_command(command: str) -> bool:
     ):
         return True
     return False
+
+
+def _is_help_probe(seg: str) -> bool:
+    """True for help/probe invocations (env/sudo prefixes and = provider form)."""
+    s = seg
+    while True:
+        m = re.match(r"(?:sudo\s+|[A-Z_][A-Z0-9_]*=\S+\s+)+", s)
+        if not m:
+            break
+        s = s[m.end() :]
+    s = re.sub(r"--provider=", "--provider ", s, count=1)
+    return s.startswith(("pi-kimi-subagent --help", "pi --provider kimi-coding --help"))
 
 
 def _split_chain_outside_quotes(s: str) -> list[str]:
