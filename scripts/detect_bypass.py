@@ -674,7 +674,11 @@ def main() -> int:
     if args.output:
         out = Path(args.output)
         out.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW
+        try:
+            fd = os.open(out, flags, 0o600)
+        except OSError as exc:
+            parser.exit(1, f"Cannot open bypass report: {exc}\n")
         os.fchmod(fd, 0o600)
         handle = os.fdopen(fd, "w", encoding="utf-8")
         try:
