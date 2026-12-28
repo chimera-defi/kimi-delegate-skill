@@ -385,9 +385,31 @@ def estimate_repo_scale(repo_root: Path) -> dict[str, float | int]:
 _history_lock = threading.Lock()
 
 
+def _artifact_path(repo_root: Path, name: str) -> Path:
+    """Resolve an artifact path, refusing symlinked parents that escape the repo."""
+    base = repo_root / "artifacts" / "kimi-delegate"
+    try:
+        resolved = base.resolve()
+        resolved.relative_to(repo_root.resolve())
+    except (ValueError, RuntimeError):
+        raise OSError(f"refusing artifact path outside repo: {base}") from None
+    return resolved / name
+
+
+def _write_private_file(path: Path, text: str) -> None:
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW
+    fd = os.open(path, flags, 0o600)
+    os.fchmod(fd, 0o600)
+    handle = os.fdopen(fd, "w", encoding="utf-8")
+    try:
+        handle.write(text)
+    finally:
+        handle.close()
+
+
 def save_task_to_history(repo_root: Path, task: str) -> None:
     """Append task to local history file for --last support."""
-    history_path = repo_root / "artifacts" / "kimi-delegate" / "history.jsonl"
+    history_path = _artifact_path(repo_root, "history.jsonl")
     history_path.parent.mkdir(parents=True, exist_ok=True)
     _maybe_rotate(history_path)
     entry = {
@@ -397,7 +419,8 @@ def save_task_to_history(repo_root: Path, task: str) -> None:
         .isoformat(),
     }
     with _history_lock:
-        fd = os.open(history_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW
+        fd = os.open(history_path, flags, 0o600)
         os.fchmod(fd, 0o600)
         handle = os.fdopen(fd, "a", encoding="utf-8")
         try:
@@ -710,20 +733,37 @@ def run_delegate(
     """Execute a single delegation task."""
     # Auto health check: skip if recent success (5 min cache)
     if not dry_run:
-        health_cache = repo_root / "artifacts" / "kimi-delegate" / ".health-cache"
-        health_cache.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            health_cache = _artifact_path(repo_root, ".health-cache")
+            health_cache.parent.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            health_cache = None
         run_check_now = True
-        if health_cache.exists():
+        if health_cache is not None:
             try:
-                cache_age = time.time() - health_cache.stat().st_mtime
-                if cache_age < 300:  # 5 minutes
+                if (
+                    not health_cache.is_symlink()
+                    and time.time() - health_cache.stat().st_mtime < 300
+                ):  # 5 minutes
                     run_check_now = False
             except OSError:
                 pass
         if run_check_now:
             ok, reason = health_check_quick(timeout=15)
             if ok:
-                health_cache.touch()
+                if health_cache is not None:
+                    try:
+                        fd = os.open(
+                            health_cache,
+                            os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW,
+                            0o600,
+                        )
+                        try:
+                            os.utime(fd)
+                        finally:
+                            os.close(fd)
+                    except OSError:
+                        pass
             else:
                 print(
                     f"❌ Kimi subagent unreachable: {reason}\n"
@@ -877,54 +917,52 @@ def run_delegate(
             status = "auth_error"
         else:
             # Use PID-based unique filename to avoid TOCTOU race in parallel batch mode
-            import os
-
-            envelope_path = (
-                repo_root
-                / "artifacts"
-                / "kimi-delegate"
-                / f"last-envelope-{os.getpid()}.json"
-            )
-            envelope_path.parent.mkdir(parents=True, exist_ok=True)
-            fd = os.open(envelope_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-            os.fchmod(fd, 0o600)
-            handle = os.fdopen(fd, "w", encoding="utf-8")
             try:
-                handle.write(envelope_text + "\n")
-            finally:
-                handle.close()
-
-            fallback_cmd = [
-                str(script_root() / "fallback.py"),
-                "--envelope-file",
-                str(envelope_path),
-                "--fallback-engine",
-                str(config.get("fallback_engine", "codex")),
-                "--provider",
-                str(config.get("fallback_provider", "openai")),
-                "--timeout",
-                str(max(timeout_seconds, 180)),
-            ]
-            # Only pin a fallback model when one is configured; otherwise codex
-            # defers to the user's Codex config default (spark parity).
-            _fb_model = config.get("fallback_model")
-            if _fb_model:
-                fallback_cmd += ["--model", str(_fb_model)]
-            f_rc, f_out, f_err, f_latency_ms = call(
-                fallback_cmd, timeout=max(timeout_seconds, 180) + 30
-            )
-            latency_ms += f_latency_ms
-            attempt_latencies.append(round(f_latency_ms, 2))
-            rc = f_rc
-            out = f_out
-            last_stderr = f_err
-            try:
-                envelope_path.unlink(missing_ok=True)
-            except OSError:
-                pass
-
-            if rc != 0:
+                envelope_path = _artifact_path(
+                    repo_root, f"last-envelope-{os.getpid()}.json"
+                )
+                envelope_path.parent.mkdir(parents=True, exist_ok=True)
+                _write_private_file(envelope_path, envelope_text + "\n")
+            except OSError as exc:
+                print(
+                    f"kimi-delegate: refusing unsafe fallback envelope path: {exc}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                rc = 1
                 status = "error"
+            else:
+                fallback_cmd = [
+                    str(script_root() / "fallback.py"),
+                    "--envelope-file",
+                    str(envelope_path),
+                    "--fallback-engine",
+                    str(config.get("fallback_engine", "codex")),
+                    "--provider",
+                    str(config.get("fallback_provider", "openai")),
+                    "--timeout",
+                    str(max(timeout_seconds, 180)),
+                ]
+                # Only pin a fallback model when one is configured; otherwise codex
+                # defers to the user's Codex config default (spark parity).
+                _fb_model = config.get("fallback_model")
+                if _fb_model:
+                    fallback_cmd += ["--model", str(_fb_model)]
+                f_rc, f_out, f_err, f_latency_ms = call(
+                    fallback_cmd, timeout=max(timeout_seconds, 180) + 30
+                )
+                latency_ms += f_latency_ms
+                attempt_latencies.append(round(f_latency_ms, 2))
+                rc = f_rc
+                out = f_out
+                last_stderr = f_err
+                try:
+                    envelope_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
+
+                if rc != 0:
+                    status = "error"
 
     parent_tokens = int(envelope.get("metrics", {}).get("parent_context_tokens", 0))
     delegate_input_tokens = estimate_tokens(prompt)
@@ -1383,7 +1421,10 @@ def main() -> int:
         )
 
     # Save to history before running
-    save_task_to_history(repo_root, task)
+    try:
+        save_task_to_history(repo_root, task)
+    except OSError as exc:
+        print(f"warning: task history not saved: {exc}", file=sys.stderr, flush=True)
 
     rc = run_delegate(
         task,

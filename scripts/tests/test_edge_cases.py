@@ -141,3 +141,42 @@ def subprocess_patch(side_effect=None):
     import unittest.mock as m
 
     return m.patch("subprocess.run", side_effect=side_effect)
+
+
+def test_artifact_writes_reject_symlinks(tmp_path: Path) -> None:
+    """Artifact/telemetry writes must not follow symlinks out of the repo."""
+    import pytest
+
+    delegate = _load_module(
+        Path(__file__).resolve().parents[2] / "scripts" / "delegate.py"
+    )
+    telemetry = _load_module(
+        Path(__file__).resolve().parents[2] / "scripts" / "kimi_delegate_telemetry.py"
+    )
+    victim = tmp_path / "victim.txt"
+    victim.write_text("keep me", encoding="utf-8")
+
+    repo = tmp_path / "repo"
+    artifact_dir = repo / "artifacts" / "kimi-delegate"
+    artifact_dir.mkdir(parents=True)
+    history = artifact_dir / "history.jsonl"
+    history.symlink_to(victim)
+    with pytest.raises(OSError):
+        delegate.save_task_to_history(repo, "a secret task")
+    assert victim.read_text(encoding="utf-8") == "keep me"
+
+    events = artifact_dir / "events.jsonl"
+    events.symlink_to(victim)
+    with pytest.raises(OSError):
+        telemetry.record_event(repo, {"event": "delegate_invocation"})
+    assert victim.read_text(encoding="utf-8") == "keep me"
+
+    with pytest.raises(OSError):
+        delegate._write_private_file(history, "secret envelope")
+    assert victim.read_text(encoding="utf-8") == "keep me"
+
+    escaped = tmp_path / "escaped"
+    escaped.mkdir()
+    (escaped / "artifacts").symlink_to(tmp_path)
+    with pytest.raises(OSError):
+        delegate._artifact_path(escaped, "last-envelope.json")
