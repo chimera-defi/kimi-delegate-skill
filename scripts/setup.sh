@@ -18,11 +18,13 @@ if command -v takopi >/dev/null 2>&1; then
     echo "  takopi defaults set: pi.provider=kimi-coding, pi.model=k2p6"
 fi
 
+tmp_kd="$(mktemp "$BIN_DIR/.kimi-delegate.XXXXXX")"
 {
     echo '#!/usr/bin/env bash'
     printf 'exec %q "$@"\n' "$SKILL_ROOT/scripts/delegate.py"
-} > "$BIN_DIR/kimi-delegate"
-chmod +x "$BIN_DIR/kimi-delegate"
+} > "$tmp_kd"
+chmod 755 "$tmp_kd"
+mv -fT "$tmp_kd" "$BIN_DIR/kimi-delegate"
 
 # Inject shell aliases for frictionless usage
 SHELL_RC=""
@@ -62,7 +64,9 @@ if [ -n "$SHELL_RC" ] && [ -f "$SHELL_RC" ]; then
 fi
 
 # Shell completion
-cat > "$HOME/.local/share/kimi-delegate-completion.bash" <<'COMP'
+COMPLETION_TARGET="$HOME/.local/share/kimi-delegate-completion.bash"
+tmp_comp="$(mktemp "$COMPLETION_TARGET.XXXXXX")"
+cat > "$tmp_comp" <<'COMP'
 _kimi_delegate_completions() {
     local cur prev opts
     cur="${COMP_WORDS[COMP_CWORD]}"
@@ -83,6 +87,8 @@ _kimi_delegate_completions() {
 complete -F _kimi_delegate_completions kimi-delegate
 complete -F _kimi_delegate_completions kd
 COMP
+chmod 644 "$tmp_comp"
+mv -fT "$tmp_comp" "$COMPLETION_TARGET"
 
 # Source completion in shell rc
 if [ -n "$SHELL_RC" ] && [ -f "$SHELL_RC" ]; then
@@ -100,7 +106,10 @@ SHIM_SOURCE="$SKILL_ROOT/scripts/pi-shim.bash"
 SHIM_TARGET="$HOME/.local/share/kimi-delegate-pi-shim.sh"
 if [ -f "$SHIM_SOURCE" ]; then
     mkdir -p "$(dirname "$SHIM_TARGET")"
-    cp "$SHIM_SOURCE" "$SHIM_TARGET"
+    tmp_shim="$(mktemp "$SHIM_TARGET.XXXXXX")"
+    cp "$SHIM_SOURCE" "$tmp_shim"
+    chmod 644 "$tmp_shim"
+    mv -fT "$tmp_shim" "$SHIM_TARGET"
     if [ -n "$SHELL_RC" ] && [ -f "$SHELL_RC" ]; then
         SHIM_LINE='source "$HOME/.local/share/kimi-delegate-pi-shim.sh"'
         if ! grep -q "kimi-delegate-pi-shim" "$SHELL_RC" 2>/dev/null; then
@@ -122,8 +131,10 @@ if [ -f "$WRAPPER_SOURCE" ]; then
         mv "$WRAPPER_TARGET" "$WRAPPER_TARGET.real"
         echo "  backed up real pi → $WRAPPER_TARGET.real"
     fi
-    cp "$WRAPPER_SOURCE" "$WRAPPER_TARGET"
-    chmod +x "$WRAPPER_TARGET"
+    tmp_wrapper="$(mktemp "$WRAPPER_TARGET.XXXXXX")"
+    cp "$WRAPPER_SOURCE" "$tmp_wrapper"
+    chmod 755 "$tmp_wrapper"
+    mv -fT "$tmp_wrapper" "$WRAPPER_TARGET"
     echo "  binary wrapper: $WRAPPER_TARGET (intercepts pi --provider kimi-coding)"
 
     # Also intercept direct pi-kimi-subagent calls (common in Codex sessions)

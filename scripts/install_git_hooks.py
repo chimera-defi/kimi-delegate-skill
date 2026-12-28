@@ -7,6 +7,7 @@ import os
 import shlex
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -81,6 +82,13 @@ def install_hook(repo_path: Path, skill_root: Path, dry_run: bool = False) -> di
         return {"repo": str(repo_path), "status": "no_git", "action": "skipped"}
 
     hook_path = hooks_dir / HOOK_NAME
+    if hook_path.is_symlink():
+        return {
+            "repo": str(repo_path),
+            "status": "unsafe_symlink",
+            "action": "skipped",
+            "hook_path": str(hook_path),
+        }
     existing = (
         hook_path.read_text(encoding="utf-8", errors="ignore")
         if hook_path.exists()
@@ -110,8 +118,18 @@ def install_hook(repo_path: Path, skill_root: Path, dry_run: bool = False) -> di
         # Append after existing hook content
         new_hook = existing.rstrip("\n") + "\n\n" + new_hook
 
-    hook_path.write_text(new_hook, encoding="utf-8")
-    hook_path.chmod(0o755)
+    fd, tmp_path = tempfile.mkstemp(dir=str(hooks_dir), prefix=".pre-commit.", text=True)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(new_hook)
+        os.chmod(tmp_path, 0o755)
+        os.replace(tmp_path, hook_path)
+    except BaseException:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
     return {
         "repo": str(repo_path),
         "status": "installed",
@@ -155,8 +173,16 @@ def main() -> int:
     }
 
     if args.output:
-        Path(args.output).parent.mkdir(parents=True, exist_ok=True)
-        Path(args.output).write_text(json.dumps(report, indent=2))
+        out = Path(args.output)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW
+        try:
+            fd = os.open(out, flags, 0o600)
+        except OSError as exc:
+            parser.exit(1, f"Cannot open hooks report: {exc}\n")
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(report, indent=2))
 
     print(json.dumps(report, indent=2))
     return 0
