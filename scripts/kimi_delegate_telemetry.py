@@ -40,10 +40,8 @@ def events_path(repo_root: Path) -> Path:
 
 def _maybe_rotate(path: Path, max_bytes: int = 10_485_760) -> None:
     """Rotate a JSONL file if it exceeds max_bytes (default 10 MB)."""
-    if not path.exists():
-        return
     try:
-        if path.stat().st_size <= max_bytes:
+        if path.is_symlink() or path.lstat().st_size <= max_bytes:
             return
     except OSError:
         return
@@ -65,10 +63,11 @@ def _maybe_rotate(path: Path, max_bytes: int = 10_485_760) -> None:
 def _safe_events_path(repo_root: Path) -> Path:
     path = events_path(repo_root)
     try:
-        path.parent.resolve().relative_to(repo_root.resolve())
-    except ValueError:
+        parent = path.parent.resolve()
+        parent.relative_to(repo_root.resolve())
+    except (ValueError, RuntimeError):
         raise OSError(f"refusing telemetry path outside repo: {path}") from None
-    return path
+    return parent / path.name
 
 
 def record_event(repo_root: Path, payload: dict[str, Any]) -> None:

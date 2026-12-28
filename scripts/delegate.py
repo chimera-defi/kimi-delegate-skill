@@ -389,10 +389,11 @@ def _artifact_path(repo_root: Path, name: str) -> Path:
     """Resolve an artifact path, refusing symlinked parents that escape the repo."""
     base = repo_root / "artifacts" / "kimi-delegate"
     try:
-        base.resolve().relative_to(repo_root.resolve())
-    except ValueError:
+        resolved = base.resolve()
+        resolved.relative_to(repo_root.resolve())
+    except (ValueError, RuntimeError):
         raise OSError(f"refusing artifact path outside repo: {base}") from None
-    return base.resolve() / name
+    return resolved / name
 
 
 def _write_private_file(path: Path, text: str) -> None:
@@ -916,10 +917,10 @@ def run_delegate(
             status = "auth_error"
         else:
             # Use PID-based unique filename to avoid TOCTOU race in parallel batch mode
-            envelope_path = _artifact_path(
-                repo_root, f"last-envelope-{os.getpid()}.json"
-            )
             try:
+                envelope_path = _artifact_path(
+                    repo_root, f"last-envelope-{os.getpid()}.json"
+                )
                 envelope_path.parent.mkdir(parents=True, exist_ok=True)
                 _write_private_file(envelope_path, envelope_text + "\n")
             except OSError as exc:
