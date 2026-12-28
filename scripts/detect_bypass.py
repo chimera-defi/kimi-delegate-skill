@@ -113,12 +113,35 @@ def is_false_positive_command(command: str) -> bool:
         "command -v pi-kimi-subagent",
     )
     if stripped.startswith(search_prefixes):
-        return True
+        chained = []
+        for seg in _split_chain_outside_quotes(stripped)[1:]:
+            seg = seg.lstrip()
+            if seg.startswith(
+                ("pi-kimi-subagent --help", "pi --provider kimi-coding --help")
+            ):
+                continue
+            if KIMI_SUBAGENT_RE.search(seg):
+                chained.append(seg)
+        if not chained:
+            return True
     if stripped.startswith(
         ("pi-kimi-subagent --help", "pi --provider kimi-coding --help")
     ):
         return True
     return False
+
+
+def _split_chain_outside_quotes(s: str) -> list[str]:
+    segments: list[str] = []
+    rest = s
+    while True:
+        idx = _chain_outside_quotes(rest)
+        if idx < 0:
+            segments.append(rest)
+            return segments
+        segments.append(rest[:idx])
+        op_len = 2 if rest.startswith(("&&", "||"), idx) else 1
+        rest = rest[idx + op_len :]
 
 
 def _chain_outside_quotes(s: str) -> int:
