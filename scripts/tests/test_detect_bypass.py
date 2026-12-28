@@ -434,6 +434,8 @@ class TestIsFalsePositiveCommand:
             "pi-kimi-subagent --task 'do something'",
             "pi --provider kimi-coding --task 'summarize'",
             "./skills/kimi-delegate/scripts/delegate.py --task foo",
+            "git commit -m 'x' && pi --provider kimi-coding --task foo",
+            "rg foo && pi-kimi-subagent fix",
         ],
     )
     def test_real_invocation_is_not_false_positive(self, cmd: str) -> None:
