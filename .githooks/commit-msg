@@ -35,7 +35,7 @@ EOF
 fi
 
 parsed_trailers="$(git interpret-trailers --parse "$msg_file" || true)"
-if ! printf '%s\n' "$parsed_trailers" | grep -Eiq '^Co-authored-by:\s+(Chimera|ChimeraDeFi)\s+<[^>]+>$'; then
+if ! printf '%s\n' "$parsed_trailers" | grep -Eiq '^Co-authored-by:\s+(Chimera|ChimeraDeFi)\s+<81845287\+chimera-defi@users\.noreply\.github\.com>$'; then
   cat >&2 <<'EOF'
 ERROR: Missing required Co-authored-by trailer in commit message footer.
 
