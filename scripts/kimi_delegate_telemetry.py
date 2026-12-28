@@ -62,10 +62,19 @@ def _maybe_rotate(path: Path, max_bytes: int = 10_485_760) -> None:
         pass
 
 
+def _safe_events_path(repo_root: Path) -> Path:
+    path = events_path(repo_root)
+    try:
+        path.parent.resolve().relative_to(repo_root.resolve())
+    except ValueError:
+        raise OSError(f"refusing telemetry path outside repo: {path}") from None
+    return path
+
+
 def record_event(repo_root: Path, payload: dict[str, Any]) -> None:
     payload = dict(payload)
     payload.setdefault("timestamp", datetime.now(timezone.utc).isoformat())
-    path = events_path(repo_root)
+    path = _safe_events_path(repo_root)
     path.parent.mkdir(parents=True, exist_ok=True)
     _maybe_rotate(path)
     _append_jsonl(path, payload)
@@ -73,7 +82,8 @@ def record_event(repo_root: Path, payload: dict[str, Any]) -> None:
 
 def _append_jsonl(path: Path, payload: dict[str, Any]) -> None:
     """Append one JSON line, owner-only so task text never lands world-readable."""
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW
+    fd = os.open(path, flags, 0o600)
     os.fchmod(fd, 0o600)
     handle = os.fdopen(fd, "a", encoding="utf-8")
     try:
@@ -304,7 +314,11 @@ def main() -> int:
             "latency_ms": args.latency_ms,
             "meta": meta,
         }
-        record_event(root, payload)
+        try:
+            record_event(root, payload)
+        except OSError as exc:
+            sys.stderr.write(f"telemetry record error: {exc}\n")
+            return 1
         print(json.dumps({"ok": True, "path": str(events_path(root))}, indent=2))
         return 0
 
