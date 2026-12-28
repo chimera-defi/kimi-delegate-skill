@@ -3,6 +3,9 @@
 
 from __future__ import annotations
 
+import json
+import os
+import subprocess
 import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -85,3 +88,25 @@ class TestCheckPiAuthError:
             with patch("env_check.subprocess.run", return_value=proc):
                 result = check_pi_auth(CONFIG)
         assert "rc=2" in result["detail"]
+
+
+def test_cli_redacts_credentials_crossing_stderr_limit(tmp_path):
+    pi = tmp_path / "pi"
+    pi.write_text('#!/bin/sh\nprintf "%s" "$DIAGNOSTIC" >&2\nexit 1\n')
+    pi.chmod(0o700)
+    for label, code in (("secret=", 1), ("token=", 126)):
+        diagnostic = label.rjust(188) + "synthetic-example-value"
+        result = subprocess.run(
+            [sys.executable, str(scripts_dir / "env_check.py")],
+            env={
+                **os.environ,
+                "PATH": f"{tmp_path}:{os.environ['PATH']}",
+                "DIAGNOSTIC": diagnostic,
+            },
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == code
+        checks = json.loads(result.stdout)["checks"]
+        detail = next(c["detail"] for c in checks if c["name"] == "pi-auth")
+        assert detail.endswith(label + "<REDACTED>")
