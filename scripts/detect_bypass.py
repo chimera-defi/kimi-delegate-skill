@@ -121,36 +121,52 @@ def is_false_positive_command(command: str) -> bool:
     return False
 
 
+_SHELL_C_RE = re.compile(
+    r"(?P<prefix>^|&&\s*|\|\|\s*|;\s*|\|\s*|\n\s*)"
+    r"(?:(?:sudo|env)\s+)*(?:[A-Z_]+=\S+\s+)*"
+    r"(?:bash|sh|zsh|dash|ksh)\s+"
+    r"(?:-[A-Za-z]*c[A-Za-z]*|--command)\s+"
+)
+
+
 def unwrap_shell_c(command: str) -> str:
     text = command
     for _ in range(5):
-        m = re.match(
-            r"^(?:(?:sudo|env)\s+)*(?:[A-Z_]+=\S+\s+)*"
-            r"(?:bash|sh|zsh|dash|ksh)\s+(?:-c|--command)\s+",
-            text,
-        )
-        if not m:
-            break
-        rest = text[m.end() :]
-        if not rest or rest[0] not in "\"'":
-            break
-        quote = rest[0]
-        j = 1
-        closed = False
-        while j < len(rest):
-            if quote == '"' and rest[j] == "\\":
-                j += 2
+        spans = _quoted_spans(text)
+        pieces: list[str] = []
+        pos = 0
+        changed = False
+        for m in _SHELL_C_RE.finditer(text):
+            if any(a <= m.start() < b for a, b in spans):
                 continue
-            if rest[j] == quote:
-                closed = True
-                break
-            j += 1
-        if not closed:
-            break
-        inner = rest[1:j]
-        if quote == '"':
-            inner = re.sub(r'\\(["\\])', r"\1", inner)
-        text = inner
+            rest = text[m.end() :]
+            if not rest or rest[0] not in "\"'":
+                continue
+            quote = rest[0]
+            j = 1
+            closed = False
+            while j < len(rest):
+                if quote == '"' and rest[j] == "\\":
+                    j += 2
+                    continue
+                if rest[j] == quote:
+                    closed = True
+                    break
+                j += 1
+            if not closed:
+                continue
+            inner = rest[1:j]
+            if quote == '"':
+                inner = re.sub(r'\\(["\\])', r"\1", inner)
+            pieces.append(text[pos : m.start()])
+            pieces.append(m.group("prefix"))
+            pieces.append(inner)
+            pos = m.end() + j + 1
+            changed = True
+        if not changed:
+            return text
+        pieces.append(text[pos:])
+        text = "".join(pieces)
     return text
 
 
