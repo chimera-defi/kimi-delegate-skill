@@ -579,7 +579,7 @@ def health_check_quick(timeout: int = 15) -> tuple[bool, str]:
             )
         return (
             False,
-            f"provider error (rc={proc.returncode}): {_redact_sensitive(proc.stderr[:200])}",
+            f"provider error (rc={proc.returncode}): {_redact_sensitive(proc.stderr)[:200]}",
         )
     except subprocess.TimeoutExpired:
         return (
@@ -742,7 +742,7 @@ def run_delegate(
         safe_context = _safe_context_file(context_file, repo_root)
         envelope = build_envelope(task, safe_context)
     except Exception as exc:
-        print(f"error: {exc}", flush=True)
+        print(f"error: {_redact_sensitive(str(exc))}", flush=True)
         return 2
     if task_class:
         envelope["task_class"] = task_class
@@ -771,7 +771,11 @@ def run_delegate(
             "base_timeout": base_timeout,
             "repo_scale": _repo_scale,
         }
-        print(json.dumps(envelope, indent=2))
+        preview = envelope.copy()
+        for field in ("goal", "context_summary", "task_class"):
+            if isinstance(preview.get(field), str):
+                preview[field] = _redact_sensitive(preview[field])
+        print(json.dumps(preview, indent=2))
         if dry_run:
             return 0
 
@@ -939,7 +943,7 @@ def run_delegate(
         "repo_scale": _repo_scale,
         "timeout_seconds": timeout_seconds,
         "base_timeout": base_timeout,
-        "last_stderr_excerpt": _redact_sensitive((last_stderr or "")[:500]),
+        "last_stderr_excerpt": _redact_sensitive(last_stderr or "")[:500],
         "error_category": fallback_reason if fallback_used else "",
         "provider_warnings": ["agent_end_missing"] if agent_end_warning_seen else [],
     }
@@ -1115,7 +1119,7 @@ def run_batch(
                         else _redact_sensitive(str(item))
                     )
                     print(
-                        f"error: batch task {task_label} raised: {exc}",
+                        f"error: batch task {task_label} raised: {_redact_sensitive(str(exc))}",
                         flush=True,
                     )
                     result = {"rc": 1}
