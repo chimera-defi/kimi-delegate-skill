@@ -198,7 +198,10 @@ def summarize(events: list[dict[str, Any]]) -> dict[str, Any]:
     )
 
     def _safe(counts: Counter) -> dict[str, int]:
-        return {redact_sensitive(str(k)): v for k, v in counts.items()}
+        merged: Counter = Counter()
+        for k, v in counts.items():
+            merged[redact_sensitive(str(k))] += v
+        return dict(merged)
 
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
