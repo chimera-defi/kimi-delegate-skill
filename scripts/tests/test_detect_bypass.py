@@ -552,3 +552,15 @@ class TestNudgeReportWithIncidents:
     def test_includes_wrapper_guidance(self) -> None:
         msg = nudge_report(self._BYPASS_REPORT)
         assert "delegate.py" in msg or "kimi-delegate" in msg
+
+
+@pytest.mark.parametrize(
+    "probe",
+    [
+        "sudo pi --provider kimi-coding --help",
+        "FOO=1 pi-kimi-subagent --help",
+        "pi --provider=kimi-coding --help",
+    ],
+)
+def test_chained_help_probe_with_prefix_is_not_a_bypass(probe: str) -> None:
+    assert is_false_positive_command(f"grep -r kimi . && {probe}")
