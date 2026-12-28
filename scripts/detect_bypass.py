@@ -121,6 +121,39 @@ def is_false_positive_command(command: str) -> bool:
     return False
 
 
+def unwrap_shell_c(command: str) -> str:
+    text = command
+    for _ in range(5):
+        m = re.match(
+            r"^(?:(?:sudo|env)\s+)*(?:[A-Z_]+=\S+\s+)*"
+            r"(?:bash|sh|zsh|dash|ksh)\s+(?:-c|--command)\s+",
+            text,
+        )
+        if not m:
+            break
+        rest = text[m.end() :]
+        if not rest or rest[0] not in "\"'":
+            break
+        quote = rest[0]
+        j = 1
+        closed = False
+        while j < len(rest):
+            if quote == '"' and rest[j] == "\\":
+                j += 2
+                continue
+            if rest[j] == quote:
+                closed = True
+                break
+            j += 1
+        if not closed:
+            break
+        inner = rest[1:j]
+        if quote == '"':
+            inner = re.sub(r'\\(["\\])', r"\1", inner)
+        text = inner
+    return text
+
+
 def repo_slug(repo_path: Path) -> str:
     raw = repo_path.resolve().as_posix().lstrip("/")
     return "-" + raw.replace("/", "-").replace(".", "-")
@@ -198,12 +231,13 @@ def parse_bypasses_claude(path: Path) -> list[dict[str, Any]]:
             command = item.get("input", {}).get("command", "")
             if not isinstance(command, str):
                 continue
-            if is_false_positive_command(command):
+            effective = unwrap_shell_c(command)
+            if is_false_positive_command(command) or is_false_positive_command(effective):
                 continue
-            if is_machine_protocol_call(command):
+            if is_machine_protocol_call(command) or is_machine_protocol_call(effective):
                 continue
             # Raw Kimi call but NOT through the wrapper
-            if KIMI_SUBAGENT_RE.search(command) and not DELEGATE_CMD_RE.search(command):
+            if KIMI_SUBAGENT_RE.search(effective) and not DELEGATE_CMD_RE.search(effective):
                 ts = event.get("timestamp", "")
                 bypasses.append(
                     {
@@ -292,11 +326,12 @@ def parse_bypasses_codex(path: Path) -> list[dict[str, Any]]:
     """Extract raw Kimi calls from Codex session files that did NOT use the wrapper."""
     bypasses: list[dict[str, Any]] = []
     for cmd in iter_codex_commands(path):
-        if is_false_positive_command(cmd):
+        effective = unwrap_shell_c(cmd)
+        if is_false_positive_command(cmd) or is_false_positive_command(effective):
             continue
-        if is_machine_protocol_call(cmd):
+        if is_machine_protocol_call(cmd) or is_machine_protocol_call(effective):
             continue
-        if KIMI_SUBAGENT_RE.search(cmd) and not DELEGATE_CMD_RE.search(cmd):
+        if KIMI_SUBAGENT_RE.search(effective) and not DELEGATE_CMD_RE.search(effective):
             bypasses.append(
                 {
                     "source": "codex",
@@ -434,9 +469,12 @@ def detect_bypasses(
                         cmd = item.get("input", {}).get("command", "")
                         if not isinstance(cmd, str):
                             continue
-                        if is_false_positive_command(cmd) or is_machine_protocol_call(cmd):
+                        effective = unwrap_shell_c(cmd)
+                        if is_false_positive_command(cmd) or is_false_positive_command(effective):
                             continue
-                        if DELEGATE_CMD_RE.search(cmd):
+                        if is_machine_protocol_call(cmd) or is_machine_protocol_call(effective):
+                            continue
+                        if DELEGATE_CMD_RE.search(cmd) or DELEGATE_CMD_RE.search(effective):
                             total_delegate += 1
 
     for session_file in iter_codex_session_files(cutoff_ts):
@@ -450,9 +488,12 @@ def detect_bypasses(
             except OSError:
                 continue
         for cmd in iter_codex_commands(session_file):
-            if is_false_positive_command(cmd) or is_machine_protocol_call(cmd):
+            effective = unwrap_shell_c(cmd)
+            if is_false_positive_command(cmd) or is_false_positive_command(effective):
                 continue
-            if DELEGATE_CMD_RE.search(cmd):
+            if is_machine_protocol_call(cmd) or is_machine_protocol_call(effective):
+                continue
+            if DELEGATE_CMD_RE.search(cmd) or DELEGATE_CMD_RE.search(effective):
                 total_delegate += 1
 
     bypass_rate_pct = (
@@ -561,7 +602,7 @@ def nudge_report(report: dict[str, Any]) -> str:
     incidents = report.get("incidents", [])
     if incidents:
         latest = _latest_incident(incidents)
-        task = extract_task_from_raw(latest.get("command", ""))
+        task = extract_task_from_raw(unwrap_shell_c(latest.get("command", "")))
         if task:
             task = redact_sensitive(task)
             lines.extend(
