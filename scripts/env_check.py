@@ -52,6 +52,7 @@ def check_pi_auth(config: dict) -> dict[str, str]:
         return {"name": "pi-auth", "status": "ok", "detail": "session responsive"}
 
     stderr = proc.stderr.lower()
+    excerpt = redact_sensitive(proc.stderr)[:200]
     if any(
         p in stderr
         for p in (
@@ -67,12 +68,12 @@ def check_pi_auth(config: dict) -> dict[str, str]:
         return {
             "name": "pi-auth",
             "status": "auth_error",
-            "detail": f"session/auth issue: {redact_sensitive(proc.stderr)[:200]}",
+            "detail": f"session/auth issue: {excerpt}",
         }
     return {
         "name": "pi-auth",
         "status": "error",
-        "detail": f"rc={proc.returncode}: {redact_sensitive(proc.stderr)[:200]}",
+        "detail": f"rc={proc.returncode}: {excerpt}",
     }
 
 
