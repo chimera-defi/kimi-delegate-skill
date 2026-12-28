@@ -122,9 +122,7 @@ def is_false_positive_command(command: str) -> bool:
                 chained.append(seg)
         if not chained:
             return True
-    if stripped.startswith(
-        ("pi-kimi-subagent --help", "pi --provider kimi-coding --help")
-    ):
+    if _is_help_probe(stripped):
         return True
     return False
 
