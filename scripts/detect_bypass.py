@@ -121,11 +121,40 @@ def is_false_positive_command(command: str) -> bool:
     return False
 
 
+def _chain_outside_quotes(s: str) -> int:
+    i = 0
+    n = len(s)
+    q = None
+    while i < n:
+        ch = s[i]
+        if q:
+            if q == '"' and ch == "\\":
+                i += 2
+                continue
+            if ch == q:
+                q = None
+            i += 1
+            continue
+        if ch in ("'", '"'):
+            q = ch
+            i += 1
+            continue
+        if ch == "\\":
+            i += 2
+            continue
+        if s.startswith("&&", i) or s.startswith("||", i):
+            return i
+        if ch in (";", "|"):
+            return i
+        i += 1
+    return -1
+
+
 _SHELL_C_RE = re.compile(
     r"(?P<prefix>^|&&\s*|\|\|\s*|;\s*|\|\s*|\n\s*)"
     r"(?:(?:sudo|env)\s+)*(?:[A-Z_]+=\S+\s+)*"
     r"(?:bash|sh|zsh|dash|ksh)\s+"
-    r"(?:-[A-Za-z]*c[A-Za-z]*|--command)\s+"
+    r"(?:-[A-Za-z]+\s+)*(?:-[A-Za-z]*c[A-Za-z]*|--command)\s+"
 )
 
 
@@ -140,7 +169,16 @@ def unwrap_shell_c(command: str) -> str:
             if any(a <= m.start() < b for a, b in spans):
                 continue
             rest = text[m.end() :]
-            if not rest or rest[0] not in "\"'":
+            if not rest:
+                continue
+            if rest[0] not in "\"'":
+                idx = _chain_outside_quotes(rest)
+                inner = rest if idx < 0 else rest[:idx]
+                pieces.append(text[pos : m.start()])
+                pieces.append(m.group("prefix"))
+                pieces.append(inner)
+                pos = m.end() + (idx if idx >= 0 else len(rest))
+                changed = True
                 continue
             quote = rest[0]
             j = 1
