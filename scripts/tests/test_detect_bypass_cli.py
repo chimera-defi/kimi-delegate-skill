@@ -73,3 +73,25 @@ def test_bypass_cli_counts_wrapped_codex_delegates(tmp_path: Path) -> None:
     assert report["total_raw_kimi_calls"] == 1
     assert report["total_delegate_calls"] == 1
     assert report["bypass_rate_pct"] == 50.0
+
+
+def test_bypass_cli_rejects_output_symlink(tmp_path: Path) -> None:
+    target = tmp_path / "unrelated.txt"
+    target.write_text("keep me", encoding="utf-8")
+    output = tmp_path / "report.json"
+    output.symlink_to(target)
+
+    proc = subprocess.run(
+        [
+            sys.executable, str(SCRIPT),
+            "--workspace-root", str(tmp_path),
+            "--output", str(output),
+        ],
+        env={"HOME": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert target.read_text(encoding="utf-8") == "keep me"
+    assert proc.returncode != 0
+    assert str(output) in proc.stderr

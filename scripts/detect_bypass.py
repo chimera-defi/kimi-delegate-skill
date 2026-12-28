@@ -121,6 +121,93 @@ def is_false_positive_command(command: str) -> bool:
     return False
 
 
+def _chain_outside_quotes(s: str) -> int:
+    i = 0
+    n = len(s)
+    q = None
+    while i < n:
+        ch = s[i]
+        if q:
+            if q == '"' and ch == "\\":
+                i += 2
+                continue
+            if ch == q:
+                q = None
+            i += 1
+            continue
+        if ch in ("'", '"'):
+            q = ch
+            i += 1
+            continue
+        if ch == "\\":
+            i += 2
+            continue
+        if s.startswith("&&", i) or s.startswith("||", i):
+            return i
+        if ch in (";", "|"):
+            return i
+        i += 1
+    return -1
+
+
+_SHELL_C_RE = re.compile(
+    r"(?P<prefix>^|&&\s*|\|\|\s*|;\s*|\|\s*|\n\s*)"
+    r"(?:(?:sudo|env)\s+)*(?:[A-Z_]+=\S+\s+)*"
+    r"(?:bash|sh|zsh|dash|ksh)\s+"
+    r"(?:-[A-Za-z]+\s+)*(?:-[A-Za-z]*c[A-Za-z]*|--command)\s+"
+)
+
+
+def unwrap_shell_c(command: str) -> str:
+    text = command
+    for _ in range(5):
+        spans = _quoted_spans(text)
+        pieces: list[str] = []
+        pos = 0
+        changed = False
+        for m in _SHELL_C_RE.finditer(text):
+            if any(a <= m.start() < b for a, b in spans):
+                continue
+            rest = text[m.end() :]
+            if not rest:
+                continue
+            if rest[0] not in "\"'":
+                idx = _chain_outside_quotes(rest)
+                inner = rest if idx < 0 else rest[:idx]
+                pieces.append(text[pos : m.start()])
+                pieces.append(m.group("prefix"))
+                pieces.append(inner)
+                pos = m.end() + (idx if idx >= 0 else len(rest))
+                changed = True
+                continue
+            quote = rest[0]
+            j = 1
+            closed = False
+            while j < len(rest):
+                if quote == '"' and rest[j] == "\\":
+                    j += 2
+                    continue
+                if rest[j] == quote:
+                    closed = True
+                    break
+                j += 1
+            if not closed:
+                continue
+            inner = rest[1:j]
+            if quote == '"':
+                inner = re.sub(r'\\(["\\])', r"\1", inner)
+            pieces.append(text[pos : m.start()])
+            pieces.append(m.group("prefix"))
+            pieces.append(inner)
+            pos = m.end() + j + 1
+            changed = True
+        if not changed:
+            return text
+        pieces.append(text[pos:])
+        text = "".join(pieces)
+    return text
+
+
 def repo_slug(repo_path: Path) -> str:
     raw = repo_path.resolve().as_posix().lstrip("/")
     return "-" + raw.replace("/", "-").replace(".", "-")
@@ -198,12 +285,13 @@ def parse_bypasses_claude(path: Path) -> list[dict[str, Any]]:
             command = item.get("input", {}).get("command", "")
             if not isinstance(command, str):
                 continue
-            if is_false_positive_command(command):
+            effective = unwrap_shell_c(command)
+            if is_false_positive_command(command) or is_false_positive_command(effective):
                 continue
-            if is_machine_protocol_call(command):
+            if is_machine_protocol_call(command) or is_machine_protocol_call(effective):
                 continue
             # Raw Kimi call but NOT through the wrapper
-            if KIMI_SUBAGENT_RE.search(command) and not DELEGATE_CMD_RE.search(command):
+            if KIMI_SUBAGENT_RE.search(effective) and not DELEGATE_CMD_RE.search(effective):
                 ts = event.get("timestamp", "")
                 bypasses.append(
                     {
@@ -292,11 +380,12 @@ def parse_bypasses_codex(path: Path) -> list[dict[str, Any]]:
     """Extract raw Kimi calls from Codex session files that did NOT use the wrapper."""
     bypasses: list[dict[str, Any]] = []
     for cmd in iter_codex_commands(path):
-        if is_false_positive_command(cmd):
+        effective = unwrap_shell_c(cmd)
+        if is_false_positive_command(cmd) or is_false_positive_command(effective):
             continue
-        if is_machine_protocol_call(cmd):
+        if is_machine_protocol_call(cmd) or is_machine_protocol_call(effective):
             continue
-        if KIMI_SUBAGENT_RE.search(cmd) and not DELEGATE_CMD_RE.search(cmd):
+        if KIMI_SUBAGENT_RE.search(effective) and not DELEGATE_CMD_RE.search(effective):
             bypasses.append(
                 {
                     "source": "codex",
@@ -434,9 +523,12 @@ def detect_bypasses(
                         cmd = item.get("input", {}).get("command", "")
                         if not isinstance(cmd, str):
                             continue
-                        if is_false_positive_command(cmd) or is_machine_protocol_call(cmd):
+                        effective = unwrap_shell_c(cmd)
+                        if is_false_positive_command(cmd) or is_false_positive_command(effective):
                             continue
-                        if DELEGATE_CMD_RE.search(cmd):
+                        if is_machine_protocol_call(cmd) or is_machine_protocol_call(effective):
+                            continue
+                        if DELEGATE_CMD_RE.search(cmd) or DELEGATE_CMD_RE.search(effective):
                             total_delegate += 1
 
     for session_file in iter_codex_session_files(cutoff_ts):
@@ -450,9 +542,12 @@ def detect_bypasses(
             except OSError:
                 continue
         for cmd in iter_codex_commands(session_file):
-            if is_false_positive_command(cmd) or is_machine_protocol_call(cmd):
+            effective = unwrap_shell_c(cmd)
+            if is_false_positive_command(cmd) or is_false_positive_command(effective):
                 continue
-            if DELEGATE_CMD_RE.search(cmd):
+            if is_machine_protocol_call(cmd) or is_machine_protocol_call(effective):
+                continue
+            if DELEGATE_CMD_RE.search(cmd) or DELEGATE_CMD_RE.search(effective):
                 total_delegate += 1
 
     bypass_rate_pct = (
@@ -561,7 +656,7 @@ def nudge_report(report: dict[str, Any]) -> str:
     incidents = report.get("incidents", [])
     if incidents:
         latest = _latest_incident(incidents)
-        task = extract_task_from_raw(latest.get("command", ""))
+        task = extract_task_from_raw(unwrap_shell_c(latest.get("command", "")))
         if task:
             task = redact_sensitive(task)
             lines.extend(
@@ -674,7 +769,11 @@ def main() -> int:
     if args.output:
         out = Path(args.output)
         out.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW
+        try:
+            fd = os.open(out, flags, 0o600)
+        except OSError as exc:
+            parser.exit(1, f"Cannot open bypass report: {exc}\n")
         os.fchmod(fd, 0o600)
         handle = os.fdopen(fd, "w", encoding="utf-8")
         try:
