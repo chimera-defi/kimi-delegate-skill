@@ -15,6 +15,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from redaction import redact_sensitive
+from safe_output import open_secure_output
 
 try:
     from repo_scan import iter_workspace_repos, repo_label
@@ -824,14 +825,8 @@ def main() -> int:
     text = json.dumps(report, indent=2)
     print(text)
     if args.output:
-        out = Path(args.output)
-        for anc in list(out.parent.parents) + [out.parent]:
-            if anc.is_symlink():
-                parser.exit(1, f"Cannot open bypass report: symlinked parent {anc}\n")
-        out.parent.mkdir(parents=True, exist_ok=True)
-        flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW
         try:
-            fd = os.open(out, flags, 0o600)
+            fd = open_secure_output(args.output)
         except OSError as exc:
             parser.exit(1, f"Cannot open bypass report: {exc}\n")
         os.fchmod(fd, 0o600)
