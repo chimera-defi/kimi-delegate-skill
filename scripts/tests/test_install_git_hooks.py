@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import importlib.util
 import subprocess
+import sys
 from pathlib import Path
 from unittest import mock
 
@@ -109,3 +110,171 @@ def test_install_hook_is_idempotent(tmp_path: Path) -> None:
 
     assert first["status"] == "installed"
     assert second["status"] == "already_installed"
+
+
+def test_hook_script_blocks_when_grep_lacks_perl_regex(tmp_path: Path) -> None:
+    mod = load_module(
+        Path(__file__).resolve().parents[2] / "scripts" / "install_git_hooks.py"
+    )
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(
+        ["git", "-C", str(repo), "init"], check=True, capture_output=True, text=True
+    )
+    skill_root = tmp_path / "skill-root"
+    scripts_dir = skill_root / "scripts"
+    scripts_dir.mkdir(parents=True)
+    detector = scripts_dir / "detect_bypass.py"
+    detector.write_text(
+        "#!/usr/bin/env bash\n"
+        "cat <<'OUT'\n"
+        "⚠️  Kimi Delegate Bypass Detected\n"
+        "\n"
+        "Raw Kimi calls (bypassing wrapper): 2\n"
+        "OUT\n",
+        encoding="utf-8",
+    )
+    detector.chmod(0o755)
+    fakebin = tmp_path / "fakebin"
+    fakebin.mkdir()
+    fake_grep = fakebin / "grep"
+    fake_grep.write_text(
+        "#!/usr/bin/env bash\n"
+        "for arg in \"$@\"; do\n"
+        "  case \"$arg\" in\n"
+        "    -*P*)\n"
+        "      echo 'grep: invalid option -- P' >&2\n"
+        "      exit 2\n"
+        "      ;;\n"
+        "  esac\n"
+        "done\n"
+        "exec /usr/bin/grep \"$@\"\n",
+        encoding="utf-8",
+    )
+    fake_grep.chmod(0o755)
+    hook = tmp_path / "pre-commit"
+    hook.write_text(mod.hook_script(str(skill_root)), encoding="utf-8")
+
+    proc = subprocess.run(
+        ["bash", str(hook)],
+        cwd=repo,
+        env={"HOME": str(tmp_path), "PATH": f"{fakebin}:/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+    )
+
+    assert proc.returncode == 1
+    assert "COMMIT BLOCKED" in proc.stdout
+
+
+def test_install_hook_rejects_symlinked_hooks_parent(tmp_path: Path) -> None:
+    mod = load_module(
+        Path(__file__).resolve().parents[2] / "scripts" / "install_git_hooks.py"
+    )
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(
+        ["git", "-C", str(repo), "init"], check=True, capture_output=True, text=True
+    )
+    real = tmp_path / "real"
+    real.mkdir()
+    linkdir = tmp_path / "linkdir"
+    linkdir.symlink_to(real, target_is_directory=True)
+    subprocess.run(
+        ["git", "-C", str(repo), "config", "core.hooksPath", str(linkdir / "hooks")],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    skill_root = tmp_path / "skill-root"
+    skill_root.mkdir()
+
+    result = mod.install_hook(repo, skill_root, dry_run=False)
+
+    assert result["status"] == "unsafe_symlink_hooks_dir"
+    assert result["action"] == "skipped"
+    assert not (real / "hooks" / "pre-commit").exists()
+
+
+def test_install_hook_marks_symlinked_core_hookspath_unsafe(tmp_path: Path) -> None:
+    mod = load_module(
+        Path(__file__).resolve().parents[2] / "scripts" / "install_git_hooks.py"
+    )
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(
+        ["git", "-C", str(repo), "init"], check=True, capture_output=True, text=True
+    )
+    evil = tmp_path / "evil"
+    evil.mkdir()
+    hooks_link = tmp_path / "custom-hooks"
+    hooks_link.symlink_to(evil, target_is_directory=True)
+    subprocess.run(
+        ["git", "-C", str(repo), "config", "core.hooksPath", str(hooks_link)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    skill_root = tmp_path / "skill-root"
+    skill_root.mkdir()
+
+    result = mod.install_hook(repo, skill_root, dry_run=False)
+
+    assert result["status"] == "unsafe_symlink_hooks_dir"
+    assert result["action"] == "skipped"
+    assert not (evil / "pre-commit").exists()
+
+
+def test_hooks_cli_rejects_output_from_symlinked_cwd(tmp_path: Path) -> None:
+    mod_path = Path(__file__).resolve().parents[2] / "scripts" / "install_git_hooks.py"
+    real = tmp_path / "real"
+    real.mkdir()
+    cwd_link = tmp_path / "cwd-link"
+    cwd_link.symlink_to(real, target_is_directory=True)
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+
+    proc = subprocess.run(
+        [
+            sys.executable, str(mod_path),
+            "--workspace-root", str(workspace),
+            "--output", "report.json",
+        ],
+        cwd=cwd_link,
+        env={
+            "HOME": str(tmp_path),
+            "PATH": "/usr/bin:/bin",
+            "PWD": str(cwd_link),
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+    assert proc.returncode != 0
+    assert not (real / "report.json").exists()
+
+
+def test_hooks_cli_rejects_output_symlinked_parent(tmp_path: Path) -> None:
+    mod_path = Path(__file__).resolve().parents[2] / "scripts" / "install_git_hooks.py"
+    real = tmp_path / "real"
+    real.mkdir()
+    parent_link = tmp_path / "parent-link"
+    parent_link.symlink_to(real, target_is_directory=True)
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+
+    proc = subprocess.run(
+        [
+            sys.executable, str(mod_path),
+            "--workspace-root", str(workspace),
+            "--output", str(parent_link / "report.json"),
+        ],
+        env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+    assert proc.returncode != 0
+    assert not (real / "report.json").exists()
