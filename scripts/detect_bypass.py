@@ -116,9 +116,9 @@ def is_false_positive_command(command: str) -> bool:
         chained = []
         for seg in _split_chain_outside_quotes(stripped)[1:]:
             seg = seg.lstrip()
-            if _is_help_probe(seg):
+            if _is_help_probe(seg) or _is_help_probe(unwrap_shell_c(seg)):
                 continue
-            if KIMI_SUBAGENT_RE.search(seg):
+            if KIMI_SUBAGENT_RE.search(seg) or KIMI_SUBAGENT_RE.search(unwrap_shell_c(seg)):
                 chained.append(seg)
         if not chained:
             return True
