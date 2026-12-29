@@ -79,6 +79,24 @@ def _quoted_spans(text: str) -> list[tuple[int, int]]:
     return spans
 
 
+def _normalize_chain_operators(command: str) -> str:
+    """Turn newlines and single '&' outside quotes into '; ' chain separators."""
+    spans = _quoted_spans(command)
+    pattern = re.compile(r"\n|(?<![<>&])&(?![<>&])")
+
+    def repl(part: str) -> str:
+        return pattern.sub(" ; ", part)
+
+    pieces: list[str] = []
+    pos = 0
+    for start, end in spans:
+        pieces.append(repl(command[pos:start]))
+        pieces.append(command[start:end])
+        pos = end
+    pieces.append(repl(command[pos:]))
+    return "".join(pieces)
+
+
 def is_machine_protocol_call(command: str) -> bool:
     """Structured pi runner calls are not wrapper bypasses.
 
@@ -126,7 +144,7 @@ def is_false_positive_command(command: str) -> bool:
         chained = []
         # Newlines and a single "&" also start new commands; do not let the
         # search prefix mask a later real invocation.
-        text = re.sub(r"\n|(?<![<>&])&(?![<>&])", ";", stripped)
+        text = _normalize_chain_operators(stripped)
         for seg in _split_chain_outside_quotes(text)[1:]:
             seg = seg.lstrip()
             if _is_help_probe(seg) or _is_help_probe(unwrap_shell_c(seg)):
@@ -137,7 +155,7 @@ def is_false_positive_command(command: str) -> bool:
             return True
     if _is_help_probe(stripped):
         # newlines, a single "&" and `sh -c` bodies also start new commands
-        text = re.sub(r"\n|(?<![<>&])&(?![<>&])", ";", unwrap_shell_c(stripped))
+        text = _normalize_chain_operators(unwrap_shell_c(stripped))
         for seg in _split_chain_outside_quotes(text)[1:]:
             seg = seg.lstrip()
             if _is_help_probe(seg):
@@ -145,7 +163,7 @@ def is_false_positive_command(command: str) -> bool:
             if KIMI_SUBAGENT_RE.search(seg):
                 return False
         return True
-    text = re.sub(r"\n|(?<![<>&])&(?![<>&])", ";", unwrap_shell_c(stripped))
+    text = _normalize_chain_operators(unwrap_shell_c(stripped))
     probe_only = True
     saw_kimi = False
     for seg in _split_chain_outside_quotes(text):
@@ -355,7 +373,7 @@ def parse_bypasses_claude(path: Path) -> list[dict[str, Any]]:
             command = item.get("input", {}).get("command", "")
             if not isinstance(command, str):
                 continue
-            effective = unwrap_shell_c(command)
+            effective = _normalize_chain_operators(unwrap_shell_c(command))
             if is_false_positive_command(command) or is_false_positive_command(effective):
                 continue
             if is_machine_protocol_call(command) or is_machine_protocol_call(effective):
@@ -450,7 +468,7 @@ def parse_bypasses_codex(path: Path) -> list[dict[str, Any]]:
     """Extract raw Kimi calls from Codex session files that did NOT use the wrapper."""
     bypasses: list[dict[str, Any]] = []
     for cmd in iter_codex_commands(path):
-        effective = unwrap_shell_c(cmd)
+        effective = _normalize_chain_operators(unwrap_shell_c(cmd))
         if is_false_positive_command(cmd) or is_false_positive_command(effective):
             continue
         if is_machine_protocol_call(cmd) or is_machine_protocol_call(effective):
