@@ -255,6 +255,35 @@ def test_parse_bypasses_codex_detects_shell_c_wrapped_raw_kimi(tmp_path: Path) -
     assert len(hits) == 4
 
 
+
+def test_parse_bypasses_claude_detects_shell_c_after_search_prefix(tmp_path: Path) -> None:
+    root = Path(__file__).resolve().parents[2]
+    mod = load_module(root / "scripts" / "detect_bypass.py")
+
+    session = tmp_path / "session.jsonl"
+    session.write_text(
+        json.dumps(
+            {
+                "timestamp": "2026-05-08T10:00:00Z",
+                "message": {
+                    "content": [
+                        {
+                            "type": "tool_use",
+                            "name": "Bash",
+                            "input": {
+                                "command": "rg pi-kimi-subagent scripts && sh -c \"pi --provider kimi-coding --model k2p6 --print 'hi'\""
+                            },
+                        }
+                    ]
+                },
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    hits = mod.parse_bypasses_claude(session)
+    assert len(hits) == 1
 def test_parse_bypasses_codex_ignores_quoted_pattern_mentions(tmp_path: Path) -> None:
     root = Path(__file__).resolve().parents[2]
     mod = load_module(root / "scripts" / "detect_bypass.py")

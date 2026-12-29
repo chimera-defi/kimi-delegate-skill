@@ -71,6 +71,28 @@ def test_hook_script_escapes_skill_root(tmp_path: Path) -> None:
     assert not (tmp_path / "PWNED").exists()
 
 
+
+def test_install_hook_skips_symlinked_hooks_dir(tmp_path: Path) -> None:
+    mod = load_module(
+        Path(__file__).resolve().parents[2] / "scripts" / "install_git_hooks.py"
+    )
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    evil = tmp_path / "evil"
+    evil.mkdir()
+    hooks_dir = tmp_path / "hooks"
+    hooks_dir.symlink_to(evil)
+    skill_root = tmp_path / "skill-root"
+    skill_root.mkdir()
+
+    with mock.patch.object(mod, "resolve_hooks_dir", return_value=hooks_dir):
+        result = mod.install_hook(repo, skill_root, dry_run=False)
+
+    assert result["status"] == "unsafe_symlink_hooks_dir"
+    assert result["action"] == "skipped"
+    assert not (evil / "pre-commit").exists()
+
+
 def test_install_hook_is_idempotent(tmp_path: Path) -> None:
     mod = load_module(
         Path(__file__).resolve().parents[2] / "scripts" / "install_git_hooks.py"

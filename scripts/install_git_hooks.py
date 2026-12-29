@@ -71,8 +71,11 @@ def resolve_hooks_dir(repo_path: Path) -> Path | None:
         return None
     path = Path(raw)
     if not path.is_absolute():
-        path = (repo_path / path).resolve()
-    return path
+        path = (repo_path / path)
+    # Refuse symlinked hooks dir: writing through it would escape the repo.
+    if path.is_symlink():
+        return path  # caller treats symlink as unsafe
+    return path.resolve()
 
 
 def install_hook(repo_path: Path, skill_root: Path, dry_run: bool = False) -> dict:
@@ -80,6 +83,13 @@ def install_hook(repo_path: Path, skill_root: Path, dry_run: bool = False) -> di
     hooks_dir = resolve_hooks_dir(repo_path)
     if hooks_dir is None:
         return {"repo": str(repo_path), "status": "no_git", "action": "skipped"}
+    if hooks_dir.is_symlink():
+        return {
+            "repo": str(repo_path),
+            "status": "unsafe_symlink_hooks_dir",
+            "action": "skipped",
+            "hook_path": str(hooks_dir / HOOK_NAME),
+        }
 
     hook_path = hooks_dir / HOOK_NAME
     if hook_path.is_symlink():
