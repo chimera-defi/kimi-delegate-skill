@@ -123,8 +123,9 @@ def is_false_positive_command(command: str) -> bool:
         if not chained:
             return True
     if _is_help_probe(stripped):
-        segs = _split_chain_outside_quotes(stripped)[1:]
-        for seg in segs:
+        # newlines, a single "&" and `sh -c` bodies also start new commands
+        text = re.sub(r"\n|(?<![<>&])&(?![<>&])", ";", unwrap_shell_c(stripped))
+        for seg in _split_chain_outside_quotes(text)[1:]:
             seg = seg.lstrip()
             if _is_help_probe(seg):
                 continue
