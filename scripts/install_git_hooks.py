@@ -36,16 +36,18 @@ case "$BYPASS_OUT" in
     exit 1
     ;;
 esac
-BYPASS_COUNT=$(printf '%s\\n' "$BYPASS_OUT" | sed -n 's/^Raw Kimi calls (bypassing wrapper): \\([0-9][0-9]*\\)$/\\1/p')
-if [ -z "$BYPASS_COUNT" ]; then
-  case "$BYPASS_OUT" in
-    *"No raw Kimi bypasses"*) BYPASS_COUNT=0 ;;
-    *)
-      echo "❌ bypass gate: detector output malformed, blocking commit"
-      exit 1
-      ;;
-  esac
-fi
+BYPASS_COUNT=$(printf '%s\\n' "$BYPASS_OUT" | sed -n 's/^Raw Kimi calls (bypassing wrapper): \\([0-9][0-9]*\\)$/\\1/p' | sed -n '1p')
+case "$BYPASS_COUNT" in
+  ''|*[!0-9]*)
+    case "$BYPASS_OUT" in
+      *"No raw Kimi bypasses"*) BYPASS_COUNT=0 ;;
+      *)
+        echo "❌ bypass gate: detector output malformed, blocking commit"
+        exit 1
+        ;;
+    esac
+    ;;
+esac
 
 if [ "$BYPASS_COUNT" -gt 0 ]; then
     echo ""

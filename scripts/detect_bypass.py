@@ -95,11 +95,11 @@ def _exec_containers(text: str) -> list[str]:
                 i += 1
                 continue
             # command substitution still runs inside double quotes
-        if ch == "'":
+        if q is None and ch == "'":
             q = ch
             i += 1
             continue
-        if ch == '"':
+        if q is None and ch == '"':
             q = ch
             i += 1
             continue
@@ -245,6 +245,12 @@ def is_delegate_command(command: str) -> bool:
 
 def is_false_positive_command(command: str) -> bool:
     """Ignore literal/search/probe commands that are not real delegation bypasses."""
+    for inner in _exec_containers(command):
+        inner_cmd = inner.lstrip()
+        if kimi_invocation(inner_cmd) and not (
+            _is_help_probe(inner_cmd) or _is_help_probe(unwrap_shell_c(inner_cmd))
+        ):
+            return False
     stripped = command.lstrip()
     search_prefixes = (
         "rg ",
