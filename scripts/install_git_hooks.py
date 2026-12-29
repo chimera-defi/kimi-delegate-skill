@@ -28,6 +28,13 @@ set -euo pipefail
 REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || echo ".")
 SKILL_ROOT={shlex.quote(skill_root)}
 BYPASS_OUT=$("$SKILL_ROOT/scripts/detect_bypass.py" --repo "$REPO_ROOT" --days 1 --nudge 2>&1)
+case "$BYPASS_OUT" in
+  *"Kimi Delegate Bypass Detected"*|*"No raw Kimi bypasses"*) ;;
+  *)
+    echo "❌ bypass gate: detector failed, blocking commit"
+    exit 1
+    ;;
+esac
 BYPASS_COUNT=$(echo "$BYPASS_OUT" | grep -oP 'Raw Kimi calls.*?: \\K[0-9]+' || echo "0")
 
 if [ "$BYPASS_COUNT" -gt 0 ]; then
