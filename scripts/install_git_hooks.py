@@ -64,6 +64,15 @@ exit 0
 """
 
 
+def symlinked_path_component(path: Path) -> Path | None:
+    """Return a symlinked component in path without resolving the path."""
+    absolute = Path(os.path.abspath(path))
+    for component in list(reversed(absolute.parents)) + [absolute]:
+        if component.is_symlink():
+            return component
+    return None
+
+
 def resolve_hooks_dir(repo_path: Path) -> Path | None:
     """Resolve the active hooks directory for a repo/worktree.
 
@@ -85,17 +94,13 @@ def resolve_hooks_dir(repo_path: Path) -> Path | None:
     raw = proc.stdout.strip()
     if not raw:
         return None
-    candidate = Path(raw)
-    if not candidate.is_absolute():
-        candidate = repo_path / candidate
-    if candidate.is_symlink():
-        return None
     path = Path(raw)
     if not path.is_absolute():
-        path = (repo_path / path)
-    # Refuse symlinked hooks dir: writing through it would escape the repo.
-    if path.is_symlink():
-        return path  # caller treats symlink as unsafe
+        path = repo_path / path
+    path = Path(os.path.abspath(path))
+    # Refuse symlinked hooks paths before resolve() hides the symlink.
+    if symlinked_path_component(path) is not None:
+        return path
     return path.resolve()
 
 
@@ -103,14 +108,8 @@ def install_hook(repo_path: Path, skill_root: Path, dry_run: bool = False) -> di
     """Install pre-commit hook into a single repo."""
     hooks_dir = resolve_hooks_dir(repo_path)
     if hooks_dir is None:
-        if (repo_path / ".git" / "hooks").is_symlink():
-            return {
-                "repo": str(repo_path),
-                "status": "unsafe_symlink_hooks_dir",
-                "action": "skipped",
-            }
         return {"repo": str(repo_path), "status": "no_git", "action": "skipped"}
-    if hooks_dir.is_symlink():
+    if symlinked_path_component(hooks_dir) is not None:
         return {
             "repo": str(repo_path),
             "status": "unsafe_symlink_hooks_dir",

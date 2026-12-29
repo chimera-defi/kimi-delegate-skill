@@ -164,3 +164,61 @@ def test_hook_script_blocks_when_grep_lacks_perl_regex(tmp_path: Path) -> None:
 
     assert proc.returncode == 1
     assert "COMMIT BLOCKED" in proc.stdout
+
+
+def test_install_hook_rejects_symlinked_hooks_parent(tmp_path: Path) -> None:
+    mod = load_module(
+        Path(__file__).resolve().parents[2] / "scripts" / "install_git_hooks.py"
+    )
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(
+        ["git", "-C", str(repo), "init"], check=True, capture_output=True, text=True
+    )
+    real = tmp_path / "real"
+    real.mkdir()
+    linkdir = tmp_path / "linkdir"
+    linkdir.symlink_to(real, target_is_directory=True)
+    subprocess.run(
+        ["git", "-C", str(repo), "config", "core.hooksPath", str(linkdir / "hooks")],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    skill_root = tmp_path / "skill-root"
+    skill_root.mkdir()
+
+    result = mod.install_hook(repo, skill_root, dry_run=False)
+
+    assert result["status"] == "unsafe_symlink_hooks_dir"
+    assert result["action"] == "skipped"
+    assert not (real / "hooks" / "pre-commit").exists()
+
+
+def test_install_hook_marks_symlinked_core_hookspath_unsafe(tmp_path: Path) -> None:
+    mod = load_module(
+        Path(__file__).resolve().parents[2] / "scripts" / "install_git_hooks.py"
+    )
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(
+        ["git", "-C", str(repo), "init"], check=True, capture_output=True, text=True
+    )
+    evil = tmp_path / "evil"
+    evil.mkdir()
+    hooks_link = tmp_path / "custom-hooks"
+    hooks_link.symlink_to(evil, target_is_directory=True)
+    subprocess.run(
+        ["git", "-C", str(repo), "config", "core.hooksPath", str(hooks_link)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    skill_root = tmp_path / "skill-root"
+    skill_root.mkdir()
+
+    result = mod.install_hook(repo, skill_root, dry_run=False)
+
+    assert result["status"] == "unsafe_symlink_hooks_dir"
+    assert result["action"] == "skipped"
+    assert not (evil / "pre-commit").exists()
