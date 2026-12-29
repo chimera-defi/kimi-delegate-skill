@@ -611,3 +611,31 @@ def test_standalone_help_probe_with_prefix_is_not_a_bypass() -> None:
 )
 def test_help_probe_does_not_mask_a_later_command(command: str) -> None:
     assert not is_false_positive_command(command)
+
+
+def test_quoted_task_mentioning_delegate_does_not_hide_raw_bypass(
+    tmp_path: Path,
+) -> None:
+    mod = load_module(Path(__file__).resolve().parents[2] / "scripts" / "detect_bypass.py")
+    session = tmp_path / "session.jsonl"
+    commands = [
+        'pi --provider kimi-coding --print "use kimi-delegate for this"',
+        './skills/kimi-delegate/scripts/delegate.py --task "summarize"',
+    ]
+    lines = [
+        {
+            "timestamp": "2026-05-08T10:00:00Z",
+            "message": {
+                "content": [
+                    {"type": "tool_use", "name": "Bash", "input": {"command": cmd}}
+                ]
+            },
+        }
+        for cmd in commands
+    ]
+    session.write_text(
+        "\n".join(json.dumps(line) for line in lines) + "\n", encoding="utf-8"
+    )
+
+    hits = mod.parse_bypasses_claude(session)
+    assert [h["command"] for h in hits] == [commands[0]]
