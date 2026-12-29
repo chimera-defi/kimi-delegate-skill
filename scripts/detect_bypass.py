@@ -15,6 +15,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from redaction import redact_sensitive
+from safe_output import open_secure_output
 
 try:
     from repo_scan import iter_workspace_repos, repo_label
@@ -131,6 +132,19 @@ def is_false_positive_command(command: str) -> bool:
                 continue
             if KIMI_SUBAGENT_RE.search(seg):
                 return False
+        return True
+    text = re.sub(r"\n|(?<![<>&])&(?![<>&])", ";", unwrap_shell_c(stripped))
+    probe_only = True
+    saw_kimi = False
+    for seg in _split_chain_outside_quotes(text):
+        seg = seg.lstrip()
+        flat = unwrap_shell_c(seg)
+        if not (KIMI_SUBAGENT_RE.search(seg) or KIMI_SUBAGENT_RE.search(flat)):
+            continue
+        saw_kimi = True
+        if not (_is_help_probe(seg) or _is_help_probe(flat)):
+            probe_only = False
+    if saw_kimi and probe_only:
         return True
     return False
 
@@ -811,11 +825,8 @@ def main() -> int:
     text = json.dumps(report, indent=2)
     print(text)
     if args.output:
-        out = Path(args.output)
-        out.parent.mkdir(parents=True, exist_ok=True)
-        flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW
         try:
-            fd = os.open(out, flags, 0o600)
+            fd = open_secure_output(args.output)
         except OSError as exc:
             parser.exit(1, f"Cannot open bypass report: {exc}\n")
         os.fchmod(fd, 0o600)
