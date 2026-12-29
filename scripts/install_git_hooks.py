@@ -69,6 +69,11 @@ def resolve_hooks_dir(repo_path: Path) -> Path | None:
     raw = proc.stdout.strip()
     if not raw:
         return None
+    candidate = Path(raw)
+    if not candidate.is_absolute():
+        candidate = repo_path / candidate
+    if candidate.is_symlink():
+        return None
     path = Path(raw)
     if not path.is_absolute():
         path = (repo_path / path).resolve()
@@ -79,6 +84,12 @@ def install_hook(repo_path: Path, skill_root: Path, dry_run: bool = False) -> di
     """Install pre-commit hook into a single repo."""
     hooks_dir = resolve_hooks_dir(repo_path)
     if hooks_dir is None:
+        if (repo_path / ".git" / "hooks").is_symlink():
+            return {
+                "repo": str(repo_path),
+                "status": "unsafe_symlink_hooks_dir",
+                "action": "skipped",
+            }
         return {"repo": str(repo_path), "status": "no_git", "action": "skipped"}
 
     hook_path = hooks_dir / HOOK_NAME
