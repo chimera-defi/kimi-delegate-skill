@@ -95,11 +95,11 @@ def _exec_containers(text: str) -> list[str]:
                 i += 1
                 continue
             # command substitution still runs inside double quotes
-        if ch == "'":
+        if q is None and ch == "'":
             q = ch
             i += 1
             continue
-        if ch == '"':
+        if q is None and ch == '"':
             q = ch
             i += 1
             continue

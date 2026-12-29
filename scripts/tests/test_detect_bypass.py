@@ -598,6 +598,36 @@ def test_chained_help_probe_with_prefix_is_not_a_bypass(probe: str) -> None:
 def test_standalone_help_probe_with_prefix_is_not_a_bypass() -> None:
     assert is_false_positive_command("sudo pi --provider kimi-coding --help")
     assert is_false_positive_command("FOO=1 pi-kimi-subagent --help")
+
+
+def test_substitution_in_double_quotes_with_apostrophe_detected(tmp_path: Path) -> None:
+    root = Path(__file__).resolve().parents[2]
+    mod = load_module(root / "scripts" / "detect_bypass.py")
+
+    session = tmp_path / "claude-apostrophe.jsonl"
+    session.write_text(
+        json.dumps(
+            {
+                "timestamp": "2026-05-18T10:00:00Z",
+                "message": {
+                    "content": [
+                        {
+                            "type": "tool_use",
+                            "name": "Bash",
+                            "input": {
+                                "command": 'echo "it\'s $(pi-kimi-subagent fix it)"'
+                            },
+                        }
+                    ]
+                },
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    hits = mod.parse_bypasses_claude(session)
+    assert len(hits) == 1
     assert is_false_positive_command("pi --provider=kimi-coding --help")
 
 
