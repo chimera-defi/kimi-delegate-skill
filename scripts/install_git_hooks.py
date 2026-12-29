@@ -126,11 +126,19 @@ def install_hook(repo_path: Path, skill_root: Path, dry_run: bool = False) -> di
             "action": "skipped",
             "hook_path": str(hook_path),
         }
-    existing = (
-        hook_path.read_text(encoding="utf-8", errors="ignore")
-        if hook_path.exists()
-        else ""
-    )
+    try:
+        existing = (
+            hook_path.read_text(encoding="utf-8", errors="ignore")
+            if hook_path.is_file()
+            else ""
+        )
+    except OSError:
+        return {
+            "repo": str(repo_path),
+            "status": "hook_unreadable",
+            "action": "skipped",
+            "hook_path": str(hook_path),
+        }
 
     if HOOK_MARKER in existing:
         return {
@@ -160,7 +168,19 @@ def install_hook(repo_path: Path, skill_root: Path, dry_run: bool = False) -> di
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(new_hook)
         os.chmod(tmp_path, 0o755)
-        os.replace(tmp_path, hook_path)
+        try:
+            os.replace(tmp_path, hook_path)
+        except OSError:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+            return {
+                "repo": str(repo_path),
+                "status": "hook_replace_failed",
+                "action": "skipped",
+                "hook_path": str(hook_path),
+            }
     except BaseException:
         try:
             os.unlink(tmp_path)
