@@ -37,12 +37,126 @@ DELEGATE_CMD_RE = re.compile(
 # or after a chain operator token (&&, ||, ;, |) followed by whitespace.
 # NOTE: no re.MULTILINE — avoids matching the binary name inside heredocs/Python
 # strings where it appears on its own line as a string literal.
-_INVOKE_PREFIX = r"(?:^(?:[A-Z_]+=\S+\s+)*|(?:&&|\|\||;|\|)\s+|\bsudo\s+)"
-KIMI_SUBAGENT_RE = re.compile(
-    _INVOKE_PREFIX + r"pi-kimi-subagent\b"
-    r"|" + _INVOKE_PREFIX + r"pi\s+--provider(?:=|\s+)kimi-coding\b",
+# Exec-wrapper prefixes only count at the start of a command segment; `$(...)`,
+# backticks and a leading subshell run the command wherever they appear.
+KIMI_SEG_RE = re.compile(
+    r"\A(?:(?:sudo(?:\s+-[A-Za-z][A-Za-z0-9]*)*\s+"
+    r"|(?:env|nice|nohup|setsid|stdbuf|ionice|xargs)(?:\s+[^\s;&|()]{1,64}){0,3}\s+"
+    r"|timeout\s+(?:-[^\s;&|]+\s+)*[0-9][0-9.]*[sm]?\s+"
+    r"|taskset\s+(?:-[^\s;&|]+\s+)*[^\s;&|]+\s+"
+    r"|[A-Z_]+=\S+\s+)*)"
+    r"pi-kimi-subagent\b"
+    r"|\A(?:(?:sudo(?:\s+-[A-Za-z][A-Za-z0-9]*)*\s+"
+    r"|(?:env|nice|nohup|setsid|stdbuf|ionice|xargs)(?:\s+[^\s;&|()]{1,64}){0,3}\s+"
+    r"|timeout\s+(?:-[^\s;&|]+\s+)*[0-9][0-9.]*[sm]?\s+"
+    r"|taskset\s+(?:-[^\s;&|]+\s+)*[^\s;&|]+\s+"
+    r"|[A-Z_]+=\S+\s+)*)"
+    r"pi\s+--provider(?:=|\s+)kimi-coding\b"
+    r"|(?:\$\(|\`|(?:\A|(?<=\s))\()pi-kimi-subagent\b"
+    r"|(?:\$\(|\`|(?:\A|(?<=\s))\()pi\s+--provider(?:=|\s+)kimi-coding\b",
     re.IGNORECASE,
 )
+KIMI_SUBAGENT_RE = re.compile(
+    r"(?:^(?:[A-Z_]+=\S+\s+)*|(?:&&|\|\||;|\|)\s+|\bsudo\s+)pi-kimi-subagent\b"
+    r"|(?:^(?:[A-Z_]+=\S+\s+)*|(?:&&|\|\||;|\|)\s+|\bsudo\s+)pi\s+--provider(?:=|\s+)kimi-coding\b",
+    re.IGNORECASE,
+)
+
+
+def _exec_containers(text: str) -> list[str]:
+    """Inner command texts of $() / backticks that execute outside single quotes."""
+    inners: list[str] = []
+    i = 0
+    n = len(text)
+    q = None
+    while i < n:
+        ch = text[i]
+        if q == "'":
+            if ch == q:
+                q = None
+            i += 1
+            continue
+        if q == '"':
+            if ch == "\\":
+                i += 2
+                continue
+            if ch == q:
+                q = None
+                i += 1
+                continue
+            # command substitution still runs inside double quotes
+        if ch == "'":
+            q = ch
+            i += 1
+            continue
+        if ch == '"':
+            q = ch
+            i += 1
+            continue
+        if ch == "\\":
+            i += 2
+            continue
+        if text.startswith("$(", i):
+            depth = 1
+            j = i + 2
+            inner_q = None
+            start = j
+            while j < n and depth:
+                c = text[j]
+                if inner_q:
+                    if inner_q == '"' and c == "\\":
+                        j += 2
+                        continue
+                    if c == inner_q:
+                        inner_q = None
+                    j += 1
+                    continue
+                if c in ("'", '"'):
+                    inner_q = c
+                    j += 1
+                    continue
+                if c == "\\":
+                    j += 2
+                    continue
+                if c == "(":
+                    depth += 1
+                elif c == ")":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                j += 1
+            inners.append(text[start:j])
+            i = j + 1
+            continue
+        if ch == "`":
+            j = i + 1
+            inner_q = None
+            start = j
+            while j < n:
+                c = text[j]
+                if inner_q:
+                    if inner_q == '"' and c == "\\":
+                        j += 2
+                        continue
+                    if c == inner_q:
+                        inner_q = None
+                    j += 1
+                    continue
+                if c in ("'", '"'):
+                    inner_q = c
+                    j += 1
+                    continue
+                if c == "\\":
+                    j += 2
+                    continue
+                if c == "`":
+                    break
+                j += 1
+            inners.append(text[start:j])
+            i = j + 1
+            continue
+        i += 1
+    return inners
 MACHINE_PROTOCOL_RE = re.compile(
     r"(?:^|\s)--mode(?:=|\s+)json(?:\s|$)|(?:^|\s)--session(?:=|\s+)\S+",
     re.IGNORECASE,
@@ -149,7 +263,7 @@ def is_false_positive_command(command: str) -> bool:
             seg = seg.lstrip()
             if _is_help_probe(seg) or _is_help_probe(unwrap_shell_c(seg)):
                 continue
-            if KIMI_SUBAGENT_RE.search(seg) or KIMI_SUBAGENT_RE.search(unwrap_shell_c(seg)):
+            if kimi_invocation(seg):
                 chained.append(seg)
         if not chained:
             return True
@@ -160,7 +274,7 @@ def is_false_positive_command(command: str) -> bool:
             seg = seg.lstrip()
             if _is_help_probe(seg):
                 continue
-            if KIMI_SUBAGENT_RE.search(seg):
+            if kimi_invocation(seg):
                 return False
         return True
     text = _normalize_chain_operators(unwrap_shell_c(stripped))
@@ -169,7 +283,7 @@ def is_false_positive_command(command: str) -> bool:
     for seg in _split_chain_outside_quotes(text):
         seg = seg.lstrip()
         flat = unwrap_shell_c(seg)
-        if not (KIMI_SUBAGENT_RE.search(seg) or KIMI_SUBAGENT_RE.search(flat)):
+        if not kimi_invocation(seg):
             continue
         saw_kimi = True
         if not (_is_help_probe(seg) or _is_help_probe(flat)):
@@ -183,7 +297,11 @@ def _is_help_probe(seg: str) -> bool:
     """True for help/probe invocations (env/sudo prefixes and = provider form)."""
     s = seg
     while True:
-        m = re.match(r"(?:sudo\s+|[A-Z_][A-Z0-9_]*=\S+\s+)+", s)
+        m = re.match(
+            r"(?:sudo(?:\s+-\S+)*\s+|(?:env|nice|nohup|setsid|stdbuf|ionice|xargs)(?:\s+\S+){0,3}\s+"
+            r"|timeout\s+\S+\s+|taskset\s+\S+(?:\s+\S+)*\s+|[A-Z_][A-Z0-9_]*=\S+\s+)+",
+            s,
+        )
         if not m:
             break
         s = s[m.end() :]
@@ -296,6 +414,33 @@ def unwrap_shell_c(command: str) -> str:
     return text
 
 
+def kimi_invocation(text: str) -> bool:
+    """True when a raw Kimi subagent is actually invoked, outside inert quotes."""
+    t = _normalize_chain_operators(unwrap_shell_c(text))
+    spans = _quoted_spans(t)
+    pos = 0
+    while True:
+        idx = _chain_outside_quotes(t[pos:])
+        if idx < 0:
+            seg = t[pos:]
+        else:
+            seg = t[pos : pos + idx]
+        s2 = seg.lstrip()
+        m = KIMI_SEG_RE.search(s2)
+        if m is not None:
+            p = pos + (len(seg) - len(s2)) + m.start()
+            if not any(a <= p < b for a, b in spans):
+                return True
+        if idx < 0:
+            break
+        op_len = 2 if t[pos + idx :].startswith(("&&", "||")) else 1
+        pos = pos + idx + op_len
+    for inner in _exec_containers(t):
+        if kimi_invocation(inner):
+            return True
+    return False
+
+
 def repo_slug(repo_path: Path) -> str:
     raw = repo_path.resolve().as_posix().lstrip("/")
     return "-" + raw.replace("/", "-").replace(".", "-")
@@ -379,7 +524,7 @@ def parse_bypasses_claude(path: Path) -> list[dict[str, Any]]:
             if is_machine_protocol_call(command) or is_machine_protocol_call(effective):
                 continue
             # Raw Kimi call but NOT through the wrapper
-            if KIMI_SUBAGENT_RE.search(effective) and not is_delegate_command(effective):
+        if kimi_invocation(cmd) and not is_delegate_command(effective):
                 ts = event.get("timestamp", "")
                 bypasses.append(
                     {
@@ -473,7 +618,7 @@ def parse_bypasses_codex(path: Path) -> list[dict[str, Any]]:
             continue
         if is_machine_protocol_call(cmd) or is_machine_protocol_call(effective):
             continue
-        if KIMI_SUBAGENT_RE.search(effective) and not is_delegate_command(effective):
+        if kimi_invocation(command) and not is_delegate_command(effective):
             bypasses.append(
                 {
                     "source": "codex",
