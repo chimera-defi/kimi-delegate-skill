@@ -39,20 +39,29 @@ DELEGATE_CMD_RE = re.compile(
 # strings where it appears on its own line as a string literal.
 # Exec-wrapper prefixes only count at the start of a command segment; `$(...)`,
 # backticks and a leading subshell run the command wherever they appear.
+_SUDO_PREFIX = (
+    r"sudo(?>(?:\s+-u\s+[^\s;&|()]+|\s+--user(?:=[^\s;&|()]+|\s+[^\s;&|()]+)"
+    r"|\s+(?:-[A-Za-z][A-Za-z0-9]*|--[A-Za-z][A-Za-z0-9-]*)"
+    r"(?:[=][^\s;&|()]+|\s+(?!-)(?!pi-kimi-subagent\b)[^\s;&|()]+)?)*)\s+"
+)
+_TIMEOUT_PREFIX = (
+    r"timeout(?>(?:\s+-[^\s;&|()]+(?:\s+(?!pi-kimi-subagent\b)[^\s;&|()]+)?"
+    r"|\s+[0-9][0-9.]*[sm]?(?:\s+[0-9][0-9.]*[sm]?)?)*)\s+"
+)
+_TASKSET_PREFIX = (
+    r"taskset\s+(?:-[^\s;&|()]+\s+(?:[^\s;&|()]+\s+)?)*[0-9][0-9.,-]*\s+"
+)
+_WRAP_START = (
+    r"(?:" + _SUDO_PREFIX +     r"|(?:env|nice|nohup|setsid|stdbuf|ionice)"
+    r"(?>\s+(?:-[^\s;&|()]+|[A-Z_][A-Z0-9_]*=[^\s;&|()]+|[0-9][0-9.]*[sm]?)){0,4}\s+"
+    r"|xargs(?>\s+(?:sudo|env|nice|nohup|setsid|stdbuf|ionice|xargs|timeout|taskset)\b|\s+-[^\s;&|()]+|\s+[A-Z_][A-Z0-9_]*=[^\s;&|()]+){0,4}\s+"
+    r"|" + _TIMEOUT_PREFIX + r"|" + _TASKSET_PREFIX + r"|[A-Z_]+=\S+\s+)*"
+)
+_KIMI_NAME = r"pi-kimi-subagent\b(?!\.)"
 KIMI_SEG_RE = re.compile(
-    r"\A(?:(?:sudo(?:\s+-[A-Za-z][A-Za-z0-9]*)*\s+"
-    r"|(?:env|nice|nohup|setsid|stdbuf|ionice|xargs)(?:\s+[^\s;&|()]{1,64}){0,3}\s+"
-    r"|timeout\s+(?:-[^\s;&|]+\s+)*[0-9][0-9.]*[sm]?\s+"
-    r"|taskset\s+(?:-[^\s;&|]+\s+)*[^\s;&|]+\s+"
-    r"|[A-Z_]+=\S+\s+)*)"
-    r"pi-kimi-subagent\b"
-    r"|\A(?:(?:sudo(?:\s+-[A-Za-z][A-Za-z0-9]*)*\s+"
-    r"|(?:env|nice|nohup|setsid|stdbuf|ionice|xargs)(?:\s+[^\s;&|()]{1,64}){0,3}\s+"
-    r"|timeout\s+(?:-[^\s;&|]+\s+)*[0-9][0-9.]*[sm]?\s+"
-    r"|taskset\s+(?:-[^\s;&|]+\s+)*[^\s;&|]+\s+"
-    r"|[A-Z_]+=\S+\s+)*)"
-    r"pi\s+--provider(?:=|\s+)kimi-coding\b"
-    r"|(?:\$\(|\`|(?:\A|(?<=\s))\()pi-kimi-subagent\b"
+    r"\A(?:" + _WRAP_START + r")" + _KIMI_NAME
+    + r"|\A(?:" + _WRAP_START + r")pi\s+--provider(?:=|\s+)kimi-coding\b"
+    r"|(?:\$\(|\`|(?:\A|(?<=\s))\()pi-kimi-subagent\b(?!\.)"
     r"|(?:\$\(|\`|(?:\A|(?<=\s))\()pi\s+--provider(?:=|\s+)kimi-coding\b",
     re.IGNORECASE,
 )
@@ -298,8 +307,11 @@ def _is_help_probe(seg: str) -> bool:
     s = seg
     while True:
         m = re.match(
-            r"(?:sudo(?:\s+-\S+)*\s+|(?:env|nice|nohup|setsid|stdbuf|ionice|xargs)(?:\s+\S+){0,3}\s+"
-            r"|timeout\s+\S+\s+|taskset\s+\S+(?:\s+\S+)*\s+|[A-Z_][A-Z0-9_]*=\S+\s+)+",
+            r"(?:sudo(?:\s+-\S+(?:\s+(?!pi-kimi-subagent\b|pi\b)\S+)?)*\s+"
+            r"|(?:env|nice|nohup|setsid|stdbuf|ionice|xargs)(?:\s+(?!pi-kimi-subagent\b|pi\b)\S+){0,3}\s+"
+            r"|timeout(?:\s+(?:-\S+(?:\s+(?!pi-kimi-subagent\b|pi\b)\S+)?|[0-9][0-9.]*[sm]?))*\s+"
+            r"|taskset(?:\s+(?:-\S+(?:\s+(?!pi-kimi-subagent\b|pi\b)\S+)?|(?!pi-kimi-subagent\b|pi\b)[^\s;&|()]+))*\s+"
+            r"|[A-Z_][A-Z0-9_]*=\S+\s+)+",
             s,
         )
         if not m:
