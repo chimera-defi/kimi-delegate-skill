@@ -825,6 +825,9 @@ def main() -> int:
     print(text)
     if args.output:
         out = Path(args.output)
+        for anc in list(out.parent.parents) + [out.parent]:
+            if anc.is_symlink():
+                parser.exit(1, f"Cannot open bypass report: symlinked parent {anc}\n")
         out.parent.mkdir(parents=True, exist_ok=True)
         flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW
         try:
