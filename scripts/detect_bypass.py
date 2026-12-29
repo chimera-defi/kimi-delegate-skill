@@ -92,6 +92,15 @@ def is_machine_protocol_call(command: str) -> bool:
     return False
 
 
+def is_delegate_command(command: str) -> bool:
+    """True when the wrapper is invoked outside quoted literals/task text."""
+    spans = _quoted_spans(command)
+    for match in DELEGATE_CMD_RE.finditer(command):
+        if not any(a <= match.start() < b for a, b in spans):
+            return True
+    return False
+
+
 def is_false_positive_command(command: str) -> bool:
     """Ignore literal/search/probe commands that are not real delegation bypasses."""
     stripped = command.lstrip()
@@ -349,7 +358,7 @@ def parse_bypasses_claude(path: Path) -> list[dict[str, Any]]:
             if is_machine_protocol_call(command) or is_machine_protocol_call(effective):
                 continue
             # Raw Kimi call but NOT through the wrapper
-            if KIMI_SUBAGENT_RE.search(effective) and not DELEGATE_CMD_RE.search(effective):
+            if KIMI_SUBAGENT_RE.search(effective) and not is_delegate_command(effective):
                 ts = event.get("timestamp", "")
                 bypasses.append(
                     {
@@ -443,7 +452,7 @@ def parse_bypasses_codex(path: Path) -> list[dict[str, Any]]:
             continue
         if is_machine_protocol_call(cmd) or is_machine_protocol_call(effective):
             continue
-        if KIMI_SUBAGENT_RE.search(effective) and not DELEGATE_CMD_RE.search(effective):
+        if KIMI_SUBAGENT_RE.search(effective) and not is_delegate_command(effective):
             bypasses.append(
                 {
                     "source": "codex",
@@ -586,7 +595,7 @@ def detect_bypasses(
                             continue
                         if is_machine_protocol_call(cmd) or is_machine_protocol_call(effective):
                             continue
-                        if DELEGATE_CMD_RE.search(cmd) or DELEGATE_CMD_RE.search(effective):
+                        if is_delegate_command(cmd) or is_delegate_command(effective):
                             total_delegate += 1
 
     for session_file in iter_codex_session_files(cutoff_ts):
@@ -605,7 +614,7 @@ def detect_bypasses(
                 continue
             if is_machine_protocol_call(cmd) or is_machine_protocol_call(effective):
                 continue
-            if DELEGATE_CMD_RE.search(cmd) or DELEGATE_CMD_RE.search(effective):
+            if is_delegate_command(cmd) or is_delegate_command(effective):
                 total_delegate += 1
 
     bypass_rate_pct = (
