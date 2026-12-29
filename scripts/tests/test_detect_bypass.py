@@ -473,6 +473,10 @@ class TestIsFalsePositiveCommand:
     def test_empty_string_is_not_false_positive(self) -> None:
         assert is_false_positive_command("") is False
 
+    def test_search_prefix_does_not_mask_command_substitution(self) -> None:
+        cmd = 'grep "$(pi-kimi-subagent --task hi)" .'
+        assert is_false_positive_command(cmd) is False
+
 
 # ── extract_task_from_raw ─────────────────────────────────────────────────────
 
