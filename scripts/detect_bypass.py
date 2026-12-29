@@ -524,7 +524,7 @@ def parse_bypasses_claude(path: Path) -> list[dict[str, Any]]:
             if is_machine_protocol_call(command) or is_machine_protocol_call(effective):
                 continue
             # Raw Kimi call but NOT through the wrapper
-        if kimi_invocation(cmd) and not is_delegate_command(effective):
+            if kimi_invocation(command) and not is_delegate_command(effective):
                 ts = event.get("timestamp", "")
                 bypasses.append(
                     {
@@ -618,7 +618,7 @@ def parse_bypasses_codex(path: Path) -> list[dict[str, Any]]:
             continue
         if is_machine_protocol_call(cmd) or is_machine_protocol_call(effective):
             continue
-        if kimi_invocation(command) and not is_delegate_command(effective):
+        if kimi_invocation(cmd) and not is_delegate_command(effective):
             bypasses.append(
                 {
                     "source": "codex",
