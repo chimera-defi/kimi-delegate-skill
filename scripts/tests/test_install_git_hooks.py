@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import importlib.util
 import subprocess
+import sys
 from pathlib import Path
 from unittest import mock
 
@@ -222,3 +223,58 @@ def test_install_hook_marks_symlinked_core_hookspath_unsafe(tmp_path: Path) -> N
     assert result["status"] == "unsafe_symlink_hooks_dir"
     assert result["action"] == "skipped"
     assert not (evil / "pre-commit").exists()
+
+
+def test_hooks_cli_rejects_output_from_symlinked_cwd(tmp_path: Path) -> None:
+    mod_path = Path(__file__).resolve().parents[2] / "scripts" / "install_git_hooks.py"
+    real = tmp_path / "real"
+    real.mkdir()
+    cwd_link = tmp_path / "cwd-link"
+    cwd_link.symlink_to(real, target_is_directory=True)
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+
+    proc = subprocess.run(
+        [
+            sys.executable, str(mod_path),
+            "--workspace-root", str(workspace),
+            "--output", "report.json",
+        ],
+        cwd=cwd_link,
+        env={
+            "HOME": str(tmp_path),
+            "PATH": "/usr/bin:/bin",
+            "PWD": str(cwd_link),
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+    assert proc.returncode != 0
+    assert not (real / "report.json").exists()
+
+
+def test_hooks_cli_rejects_output_symlinked_parent(tmp_path: Path) -> None:
+    mod_path = Path(__file__).resolve().parents[2] / "scripts" / "install_git_hooks.py"
+    real = tmp_path / "real"
+    real.mkdir()
+    parent_link = tmp_path / "parent-link"
+    parent_link.symlink_to(real, target_is_directory=True)
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+
+    proc = subprocess.run(
+        [
+            sys.executable, str(mod_path),
+            "--workspace-root", str(workspace),
+            "--output", str(parent_link / "report.json"),
+        ],
+        env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+    assert proc.returncode != 0
+    assert not (real / "report.json").exists()

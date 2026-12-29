@@ -12,6 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from repo_scan import iter_workspace_repos
+from safe_output import open_secure_output
 
 HOOK_NAME = "pre-commit"
 HOOK_MARKER = "# kimi-delegate bypass gate"
@@ -209,14 +210,8 @@ def main() -> int:
     }
 
     if args.output:
-        out = Path(args.output)
-        for anc in list(out.parent.parents) + [out.parent]:
-            if anc.is_symlink():
-                parser.exit(1, f"Cannot open hooks report: symlinked parent {anc}\n")
-        out.parent.mkdir(parents=True, exist_ok=True)
-        flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW
         try:
-            fd = os.open(out, flags, 0o600)
+            fd = open_secure_output(args.output)
         except OSError as exc:
             parser.exit(1, f"Cannot open hooks report: {exc}\n")
         os.fchmod(fd, 0o600)

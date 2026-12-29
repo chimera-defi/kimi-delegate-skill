@@ -95,3 +95,85 @@ def test_bypass_cli_rejects_output_symlink(tmp_path: Path) -> None:
     assert target.read_text(encoding="utf-8") == "keep me"
     assert proc.returncode != 0
     assert str(output) in proc.stderr
+
+
+def test_bypass_cli_rejects_output_from_symlinked_cwd(tmp_path: Path) -> None:
+    real = tmp_path / "real"
+    real.mkdir()
+    cwd_link = tmp_path / "cwd-link"
+    cwd_link.symlink_to(real, target_is_directory=True)
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    home = tmp_path / "home"
+    home.mkdir()
+
+    proc = subprocess.run(
+        [
+            sys.executable, str(SCRIPT),
+            "--workspace-root", str(workspace),
+            "--output", "report.json",
+        ],
+        cwd=cwd_link,
+        env={
+            "HOME": str(home),
+            "PATH": "/usr/bin:/bin",
+            "PWD": str(cwd_link),
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+    assert proc.returncode != 0
+    assert not (real / "report.json").exists()
+
+
+def test_bypass_cli_rejects_output_symlinked_parent(tmp_path: Path) -> None:
+    real = tmp_path / "real"
+    real.mkdir()
+    parent_link = tmp_path / "parent-link"
+    parent_link.symlink_to(real, target_is_directory=True)
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    home = tmp_path / "home"
+    home.mkdir()
+
+    proc = subprocess.run(
+        [
+            sys.executable, str(SCRIPT),
+            "--workspace-root", str(workspace),
+            "--output", str(parent_link / "report.json"),
+        ],
+        env={"HOME": str(home), "PATH": "/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+    assert proc.returncode != 0
+    assert not (real / "report.json").exists()
+
+
+def test_bypass_cli_writes_output_in_new_nested_directory(tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    home = tmp_path / "home"
+    home.mkdir()
+    output = tmp_path / "new" / "nested" / "report.json"
+
+    proc = subprocess.run(
+        [
+            sys.executable, str(SCRIPT),
+            "--workspace-root", str(workspace),
+            "--output", str(output),
+        ],
+        env={"HOME": str(home), "PATH": "/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(output.read_text(encoding="utf-8"))["workspace_root"] == str(
+        workspace.resolve()
+    )
