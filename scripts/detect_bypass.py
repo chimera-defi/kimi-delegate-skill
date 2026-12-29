@@ -124,7 +124,10 @@ def is_false_positive_command(command: str) -> bool:
     )
     if stripped.startswith(search_prefixes):
         chained = []
-        for seg in _split_chain_outside_quotes(stripped)[1:]:
+        # Newlines and a single "&" also start new commands; do not let the
+        # search prefix mask a later real invocation.
+        text = re.sub(r"\n|(?<![<>&])&(?![<>&])", ";", stripped)
+        for seg in _split_chain_outside_quotes(text)[1:]:
             seg = seg.lstrip()
             if _is_help_probe(seg) or _is_help_probe(unwrap_shell_c(seg)):
                 continue
