@@ -109,3 +109,58 @@ def test_install_hook_is_idempotent(tmp_path: Path) -> None:
 
     assert first["status"] == "installed"
     assert second["status"] == "already_installed"
+
+
+def test_hook_script_blocks_when_grep_lacks_perl_regex(tmp_path: Path) -> None:
+    mod = load_module(
+        Path(__file__).resolve().parents[2] / "scripts" / "install_git_hooks.py"
+    )
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(
+        ["git", "-C", str(repo), "init"], check=True, capture_output=True, text=True
+    )
+    skill_root = tmp_path / "skill-root"
+    scripts_dir = skill_root / "scripts"
+    scripts_dir.mkdir(parents=True)
+    detector = scripts_dir / "detect_bypass.py"
+    detector.write_text(
+        "#!/usr/bin/env bash\n"
+        "cat <<'OUT'\n"
+        "⚠️  Kimi Delegate Bypass Detected\n"
+        "\n"
+        "Raw Kimi calls (bypassing wrapper): 2\n"
+        "OUT\n",
+        encoding="utf-8",
+    )
+    detector.chmod(0o755)
+    fakebin = tmp_path / "fakebin"
+    fakebin.mkdir()
+    fake_grep = fakebin / "grep"
+    fake_grep.write_text(
+        "#!/usr/bin/env bash\n"
+        "for arg in \"$@\"; do\n"
+        "  case \"$arg\" in\n"
+        "    -*P*)\n"
+        "      echo 'grep: invalid option -- P' >&2\n"
+        "      exit 2\n"
+        "      ;;\n"
+        "  esac\n"
+        "done\n"
+        "exec /usr/bin/grep \"$@\"\n",
+        encoding="utf-8",
+    )
+    fake_grep.chmod(0o755)
+    hook = tmp_path / "pre-commit"
+    hook.write_text(mod.hook_script(str(skill_root)), encoding="utf-8")
+
+    proc = subprocess.run(
+        ["bash", str(hook)],
+        cwd=repo,
+        env={"HOME": str(tmp_path), "PATH": f"{fakebin}:/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+    )
+
+    assert proc.returncode == 1
+    assert "COMMIT BLOCKED" in proc.stdout
