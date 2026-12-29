@@ -15,6 +15,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from redaction import redact_sensitive
+from safe_output import open_secure_output
 
 try:
     from repo_scan import iter_workspace_repos, repo_label
@@ -78,6 +79,24 @@ def _quoted_spans(text: str) -> list[tuple[int, int]]:
     return spans
 
 
+def _normalize_chain_operators(command: str) -> str:
+    """Turn newlines and single '&' outside quotes into '; ' chain separators."""
+    spans = _quoted_spans(command)
+    pattern = re.compile(r"\n|(?<![<>&])&(?![<>&])")
+
+    def repl(part: str) -> str:
+        return pattern.sub(" ; ", part)
+
+    pieces: list[str] = []
+    pos = 0
+    for start, end in spans:
+        pieces.append(repl(command[pos:start]))
+        pieces.append(command[start:end])
+        pos = end
+    pieces.append(repl(command[pos:]))
+    return "".join(pieces)
+
+
 def is_machine_protocol_call(command: str) -> bool:
     """Structured pi runner calls are not wrapper bypasses.
 
@@ -87,6 +106,15 @@ def is_machine_protocol_call(command: str) -> bool:
     spans = _quoted_spans(command)
     for m in MACHINE_PROTOCOL_RE.finditer(command):
         if not any(a <= m.start() < b for a, b in spans):
+            return True
+    return False
+
+
+def is_delegate_command(command: str) -> bool:
+    """True when the wrapper is invoked outside quoted literals/task text."""
+    spans = _quoted_spans(command)
+    for match in DELEGATE_CMD_RE.finditer(command):
+        if not any(a <= match.start() < b for a, b in spans):
             return True
     return False
 
@@ -114,7 +142,10 @@ def is_false_positive_command(command: str) -> bool:
     )
     if stripped.startswith(search_prefixes):
         chained = []
-        for seg in _split_chain_outside_quotes(stripped)[1:]:
+        # Newlines and a single "&" also start new commands; do not let the
+        # search prefix mask a later real invocation.
+        text = _normalize_chain_operators(stripped)
+        for seg in _split_chain_outside_quotes(text)[1:]:
             seg = seg.lstrip()
             if _is_help_probe(seg) or _is_help_probe(unwrap_shell_c(seg)):
                 continue
@@ -124,13 +155,26 @@ def is_false_positive_command(command: str) -> bool:
             return True
     if _is_help_probe(stripped):
         # newlines, a single "&" and `sh -c` bodies also start new commands
-        text = re.sub(r"\n|(?<![<>&])&(?![<>&])", ";", unwrap_shell_c(stripped))
+        text = _normalize_chain_operators(unwrap_shell_c(stripped))
         for seg in _split_chain_outside_quotes(text)[1:]:
             seg = seg.lstrip()
             if _is_help_probe(seg):
                 continue
             if KIMI_SUBAGENT_RE.search(seg):
                 return False
+        return True
+    text = _normalize_chain_operators(unwrap_shell_c(stripped))
+    probe_only = True
+    saw_kimi = False
+    for seg in _split_chain_outside_quotes(text):
+        seg = seg.lstrip()
+        flat = unwrap_shell_c(seg)
+        if not (KIMI_SUBAGENT_RE.search(seg) or KIMI_SUBAGENT_RE.search(flat)):
+            continue
+        saw_kimi = True
+        if not (_is_help_probe(seg) or _is_help_probe(flat)):
+            probe_only = False
+    if saw_kimi and probe_only:
         return True
     return False
 
@@ -329,13 +373,13 @@ def parse_bypasses_claude(path: Path) -> list[dict[str, Any]]:
             command = item.get("input", {}).get("command", "")
             if not isinstance(command, str):
                 continue
-            effective = unwrap_shell_c(command)
+            effective = _normalize_chain_operators(unwrap_shell_c(command))
             if is_false_positive_command(command) or is_false_positive_command(effective):
                 continue
             if is_machine_protocol_call(command) or is_machine_protocol_call(effective):
                 continue
             # Raw Kimi call but NOT through the wrapper
-            if KIMI_SUBAGENT_RE.search(effective) and not DELEGATE_CMD_RE.search(effective):
+            if KIMI_SUBAGENT_RE.search(effective) and not is_delegate_command(effective):
                 ts = event.get("timestamp", "")
                 bypasses.append(
                     {
@@ -424,12 +468,12 @@ def parse_bypasses_codex(path: Path) -> list[dict[str, Any]]:
     """Extract raw Kimi calls from Codex session files that did NOT use the wrapper."""
     bypasses: list[dict[str, Any]] = []
     for cmd in iter_codex_commands(path):
-        effective = unwrap_shell_c(cmd)
+        effective = _normalize_chain_operators(unwrap_shell_c(cmd))
         if is_false_positive_command(cmd) or is_false_positive_command(effective):
             continue
         if is_machine_protocol_call(cmd) or is_machine_protocol_call(effective):
             continue
-        if KIMI_SUBAGENT_RE.search(effective) and not DELEGATE_CMD_RE.search(effective):
+        if KIMI_SUBAGENT_RE.search(effective) and not is_delegate_command(effective):
             bypasses.append(
                 {
                     "source": "codex",
@@ -572,7 +616,7 @@ def detect_bypasses(
                             continue
                         if is_machine_protocol_call(cmd) or is_machine_protocol_call(effective):
                             continue
-                        if DELEGATE_CMD_RE.search(cmd) or DELEGATE_CMD_RE.search(effective):
+                        if is_delegate_command(cmd) or is_delegate_command(effective):
                             total_delegate += 1
 
     for session_file in iter_codex_session_files(cutoff_ts):
@@ -591,7 +635,7 @@ def detect_bypasses(
                 continue
             if is_machine_protocol_call(cmd) or is_machine_protocol_call(effective):
                 continue
-            if DELEGATE_CMD_RE.search(cmd) or DELEGATE_CMD_RE.search(effective):
+            if is_delegate_command(cmd) or is_delegate_command(effective):
                 total_delegate += 1
 
     bypass_rate_pct = (
@@ -811,11 +855,8 @@ def main() -> int:
     text = json.dumps(report, indent=2)
     print(text)
     if args.output:
-        out = Path(args.output)
-        out.parent.mkdir(parents=True, exist_ok=True)
-        flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW
         try:
-            fd = os.open(out, flags, 0o600)
+            fd = open_secure_output(args.output)
         except OSError as exc:
             parser.exit(1, f"Cannot open bypass report: {exc}\n")
         os.fchmod(fd, 0o600)

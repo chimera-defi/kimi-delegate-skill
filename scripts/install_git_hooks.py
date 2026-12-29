@@ -12,6 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from repo_scan import iter_workspace_repos
+from safe_output import open_secure_output
 
 HOOK_NAME = "pre-commit"
 HOOK_MARKER = "# kimi-delegate bypass gate"
@@ -28,7 +29,23 @@ set -euo pipefail
 REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || echo ".")
 SKILL_ROOT={shlex.quote(skill_root)}
 BYPASS_OUT=$("$SKILL_ROOT/scripts/detect_bypass.py" --repo "$REPO_ROOT" --days 1 --nudge 2>&1)
-BYPASS_COUNT=$(echo "$BYPASS_OUT" | grep -oP 'Raw Kimi calls.*?: \\K[0-9]+' || echo "0")
+case "$BYPASS_OUT" in
+  *"Kimi Delegate Bypass Detected"*|*"No raw Kimi bypasses"*) ;;
+  *)
+    echo "❌ bypass gate: detector failed, blocking commit"
+    exit 1
+    ;;
+esac
+BYPASS_COUNT=$(printf '%s\\n' "$BYPASS_OUT" | sed -n 's/^Raw Kimi calls (bypassing wrapper): \\([0-9][0-9]*\\)$/\\1/p')
+if [ -z "$BYPASS_COUNT" ]; then
+  case "$BYPASS_OUT" in
+    *"No raw Kimi bypasses"*) BYPASS_COUNT=0 ;;
+    *)
+      echo "❌ bypass gate: detector output malformed, blocking commit"
+      exit 1
+      ;;
+  esac
+fi
 
 if [ "$BYPASS_COUNT" -gt 0 ]; then
     echo ""
@@ -46,6 +63,15 @@ fi
 
 exit 0
 """
+
+
+def symlinked_path_component(path: Path) -> Path | None:
+    """Return a symlinked component in path without resolving the path."""
+    absolute = Path(os.path.abspath(path))
+    for component in list(reversed(absolute.parents)) + [absolute]:
+        if component.is_symlink():
+            return component
+    return None
 
 
 def resolve_hooks_dir(repo_path: Path) -> Path | None:
@@ -71,10 +97,11 @@ def resolve_hooks_dir(repo_path: Path) -> Path | None:
         return None
     path = Path(raw)
     if not path.is_absolute():
-        path = (repo_path / path)
-    # Refuse symlinked hooks dir: writing through it would escape the repo.
-    if path.is_symlink():
-        return path  # caller treats symlink as unsafe
+        path = repo_path / path
+    path = Path(os.path.abspath(path))
+    # Refuse symlinked hooks paths before resolve() hides the symlink.
+    if symlinked_path_component(path) is not None:
+        return path
     return path.resolve()
 
 
@@ -83,7 +110,7 @@ def install_hook(repo_path: Path, skill_root: Path, dry_run: bool = False) -> di
     hooks_dir = resolve_hooks_dir(repo_path)
     if hooks_dir is None:
         return {"repo": str(repo_path), "status": "no_git", "action": "skipped"}
-    if hooks_dir.is_symlink():
+    if symlinked_path_component(hooks_dir) is not None:
         return {
             "repo": str(repo_path),
             "status": "unsafe_symlink_hooks_dir",
@@ -183,11 +210,8 @@ def main() -> int:
     }
 
     if args.output:
-        out = Path(args.output)
-        out.parent.mkdir(parents=True, exist_ok=True)
-        flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW
         try:
-            fd = os.open(out, flags, 0o600)
+            fd = open_secure_output(args.output)
         except OSError as exc:
             parser.exit(1, f"Cannot open hooks report: {exc}\n")
         os.fchmod(fd, 0o600)

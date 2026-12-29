@@ -7,9 +7,9 @@ BIN_DIR="$HOME/.local/bin"
 
 mkdir -p "$BIN_DIR" "$HOME/.local/share" "$HOME/.agents/skills" "$HOME/.openclaw/skills" "${CODEX_HOME:-$HOME/.codex}/skills"
 
-ln -sfn "$SKILL_ROOT" "$HOME/.agents/skills/kimi-delegate"
-ln -sfn "$HOME/.agents/skills/kimi-delegate" "$HOME/.openclaw/skills/kimi-delegate"
-ln -sfn "$SKILL_ROOT" "${CODEX_HOME:-$HOME/.codex}/skills/kimi-delegate"
+ln -sfnT "$SKILL_ROOT" "$HOME/.agents/skills/kimi-delegate"
+ln -sfnT "$HOME/.agents/skills/kimi-delegate" "$HOME/.openclaw/skills/kimi-delegate"
+ln -sfnT "$SKILL_ROOT" "${CODEX_HOME:-$HOME/.codex}/skills/kimi-delegate"
 
 # Ensure Takopi defaults align with this skill's intended provider/model.
 if command -v takopi >/dev/null 2>&1; then
@@ -54,9 +54,17 @@ if [ -n "$SHELL_RC" ] && [ -f "$SHELL_RC" ]; then
     fi
     # Auto-nudge on shell startup (only for interactive shells); absolute path so a
     # planted kimi-delegate-manage.sh earlier on PATH cannot run at shell startup.
-    NUDGE_BLOCK="# kimi-delegate startup nudge\nif [[ \$- == *i* ]]; then\n  nudge_out=\"\$($SKILL_ROOT/scripts/kimi-delegate-manage.sh session-nudge --quiet 2>/dev/null)\"\n  if [ -n \"\$nudge_out\" ]; then\n    echo \"\$nudge_out\"\n  fi\nfi\n"
+    SKILL_ROOT_Q="$(printf '%q' "$SKILL_ROOT")"
+    NUDGE_BLOCK="# kimi-delegate startup nudge
+if [[ \$- == *i* ]]; then
+  nudge_out=\"\$(${SKILL_ROOT_Q}/scripts/kimi-delegate-manage.sh session-nudge --quiet 2>/dev/null)\"
+  if [ -n \"\$nudge_out\" ]; then
+    echo \"\$nudge_out\"
+  fi
+fi
+"
     if ! grep -q "kimi-delegate startup nudge" "$SHELL_RC" 2>/dev/null; then
-        echo -e "\n$NUDGE_BLOCK" >> "$SHELL_RC"
+        printf '\n%s\n' "$NUDGE_BLOCK" >> "$SHELL_RC"
         echo "  startup nudge added to $SHELL_RC"
     else
         echo "  startup nudge already present in $SHELL_RC"
@@ -128,7 +136,7 @@ WRAPPER_TARGET="$BIN_DIR/pi"
 if [ -f "$WRAPPER_SOURCE" ]; then
     if [ -f "$WRAPPER_TARGET" ] && ! grep -q "kimi-delegate" "$WRAPPER_TARGET" 2>/dev/null; then
         # Real pi binary exists — back it up and install wrapper in its place
-        mv "$WRAPPER_TARGET" "$WRAPPER_TARGET.real"
+        mv -fT "$WRAPPER_TARGET" "$WRAPPER_TARGET.real"
         echo "  backed up real pi → $WRAPPER_TARGET.real"
     fi
     tmp_wrapper="$(mktemp "$WRAPPER_TARGET.XXXXXX")"
@@ -140,10 +148,10 @@ if [ -f "$WRAPPER_SOURCE" ]; then
     # Also intercept direct pi-kimi-subagent calls (common in Codex sessions)
     SUBAGENT_TARGET="$BIN_DIR/pi-kimi-subagent"
     if [ -f "$SUBAGENT_TARGET" ] && ! grep -q "kimi-delegate" "$SUBAGENT_TARGET" 2>/dev/null; then
-        mv "$SUBAGENT_TARGET" "$SUBAGENT_TARGET.real"
+        mv -fT "$SUBAGENT_TARGET" "$SUBAGENT_TARGET.real"
         echo "  backed up real pi-kimi-subagent → $SUBAGENT_TARGET.real"
     fi
-    ln -sf "$WRAPPER_TARGET" "$SUBAGENT_TARGET"
+    ln -sfT "$WRAPPER_TARGET" "$SUBAGENT_TARGET"
     echo "  subagent wrapper: $SUBAGENT_TARGET → $WRAPPER_TARGET"
 fi
 
