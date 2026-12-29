@@ -71,7 +71,19 @@ def resolve_hooks_dir(repo_path: Path) -> Path | None:
         return None
     path = Path(raw)
     if not path.is_absolute():
-        path = (repo_path / path)
+        path = Path(os.path.normpath(str(repo_path / path)))
+        repo_norm = Path(os.path.normpath(str(repo_path)))
+        try:
+            path.relative_to(repo_norm)
+        except ValueError:
+            pass
+        else:
+            # Refuse any symlinked component below the repo, not just the leaf.
+            cur = path
+            while cur != repo_norm:
+                if cur.is_symlink():
+                    return cur  # caller treats symlink as unsafe
+                cur = cur.parent
     # Refuse symlinked hooks dir: writing through it would escape the repo.
     if path.is_symlink():
         return path  # caller treats symlink as unsafe
