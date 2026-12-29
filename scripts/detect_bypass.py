@@ -57,12 +57,13 @@ _WRAP_START = (
     r"|xargs(?>\s+(?:sudo|env|nice|nohup|setsid|stdbuf|ionice|xargs|timeout|taskset)\b|\s+-[^\s;&|()]+|\s+[A-Z_][A-Z0-9_]*=[^\s;&|()]+){0,4}\s+"
     r"|" + _TIMEOUT_PREFIX + r"|" + _TASKSET_PREFIX + r"|[A-Z_]+=\S+\s+)*"
 )
-_KIMI_NAME = r"pi-kimi-subagent\b(?!\.)"
+_KIMI_NAME = r"pi-kimi-subagent\b"
+_SUBSHELL_START = r"(?:\$\(|\`|(?:\A|(?<=\s))\()(?:\s*(?:" + _WRAP_START + r"))?"
 KIMI_SEG_RE = re.compile(
     r"\A(?:" + _WRAP_START + r")" + _KIMI_NAME
     + r"|\A(?:" + _WRAP_START + r")pi\s+--provider(?:=|\s+)kimi-coding\b"
-    r"|(?:\$\(|\`|(?:\A|(?<=\s))\()pi-kimi-subagent\b(?!\.)"
-    r"|(?:\$\(|\`|(?:\A|(?<=\s))\()pi\s+--provider(?:=|\s+)kimi-coding\b",
+    + r"|" + _SUBSHELL_START + _KIMI_NAME
+    + r"|" + _SUBSHELL_START + r"pi\s+--provider(?:=|\s+)kimi-coding\b",
     re.IGNORECASE,
 )
 KIMI_SUBAGENT_RE = re.compile(
