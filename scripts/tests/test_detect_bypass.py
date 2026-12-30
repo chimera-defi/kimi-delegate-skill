@@ -726,3 +726,29 @@ def test_python_print_of_exec_string_is_not_a_bypass(tmp_path: Path) -> None:
     session.write_text("\n".join(json.dumps(line) for line in lines) + "\n", encoding="utf-8")
     hits = mod.parse_bypasses_claude(session)
     assert hits == []
+
+
+def test_malformed_non_object_jsonl_lines_are_ignored(tmp_path: Path) -> None:
+    root = Path(__file__).resolve().parents[2]
+    mod = load_module(root / "scripts" / "detect_bypass.py")
+    session = tmp_path / "malformed.jsonl"
+    session.write_text(
+        "\n".join(
+            [
+                "[]",
+                "123",
+                '"text"',
+                '{"message": []}',
+                '{"message": {"content": [{"type": "tool_use", "name": "Bash", "input": []}]}}',
+                '{"type": "response_item", "payload": []}',
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    assert mod.parse_bypasses_claude(session) == []
+    assert mod.parse_bypasses_codex(session) == []
+    assert mod.iter_codex_commands(session) == []
+    assert mod.extract_cmd_from_exec_args("[]") == ""
+    assert mod.extract_cmds_from_parallel_args("[]") == []
