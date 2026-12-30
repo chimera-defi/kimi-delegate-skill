@@ -67,6 +67,26 @@ exit 0
 """
 
 
+_GATE_RESTORE = ["set +e", "set +u", "set +o pipefail"]
+
+
+def _gate_leads(content: str) -> bool:
+    """True when the bypass gate is the first block of the hook."""
+    lines = content.split("\n")
+    try:
+        marker_idx = next(
+            i for i, line in enumerate(lines) if line.strip() == HOOK_MARKER
+        )
+    except StopIteration:
+        return False
+    for i, line in enumerate(lines[:marker_idx]):
+        if i == 0 and line.strip() == "#!/usr/bin/env bash":
+            continue
+        if line.strip():
+            return False
+    return True
+
+
 def _strip_gate(content: str) -> str:
     """Remove a previously installed bypass gate block from hook content."""
     lines = content.split("\n")
@@ -79,10 +99,20 @@ def _strip_gate(content: str) -> str:
     start = marker_idx
     if start > 0 and lines[start - 1].strip() == "#!/usr/bin/env bash":
         start -= 1
-    for end in range(marker_idx, len(lines)):
-        if lines[end] == "exit 0":
-            return "\n".join(lines[:start] + lines[end + 1 :]).strip("\n")
-    return content
+    end = None
+    for i in range(marker_idx, len(lines)):
+        if lines[i : i + len(_GATE_RESTORE)] == _GATE_RESTORE:
+            end = i + len(_GATE_RESTORE) - 1
+            break
+        if lines[i] == "exit 0":
+            end = i
+            break
+    if end is None:
+        return content
+    block = "\n".join(lines[marker_idx : end + 1])
+    if "detect_bypass.py" not in block or "BYPASS_COUNT=" not in block:
+        return content
+    return "\n".join(lines[:start] + lines[end + 1 :]).strip("\n")
 
 
 def symlinked_path_component(path: Path) -> Path | None:
@@ -164,6 +194,7 @@ def install_hook(repo_path: Path, skill_root: Path, dry_run: bool = False) -> di
         HOOK_MARKER in existing
         and "detect_bypass.py" in existing
         and shlex.quote(str(skill_root)) in existing
+        and _gate_leads(existing)
     ):
         return {
             "repo": str(repo_path),

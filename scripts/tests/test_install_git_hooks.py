@@ -123,6 +123,10 @@ def test_install_hook_replaces_gate_on_skill_root_change(tmp_path: Path) -> None
     new_root = tmp_path / "new-skill-root"
     old_root.mkdir()
     new_root.mkdir()
+    hooks_dir.mkdir()
+    (hooks_dir / "pre-commit").write_text(
+        "#!/bin/sh\necho keep-me\nexit 0\n", encoding="utf-8"
+    )
 
     with mock.patch.object(mod, "resolve_hooks_dir", return_value=hooks_dir):
         mod.install_hook(repo, old_root, dry_run=False)
@@ -133,6 +137,8 @@ def test_install_hook_replaces_gate_on_skill_root_change(tmp_path: Path) -> None
     assert content.count(mod.HOOK_MARKER) == 1
     assert str(new_root) in content
     assert str(old_root) not in content
+    assert "echo keep-me" in content
+    assert content.index(mod.HOOK_MARKER) < content.index("echo keep-me")
 
 
 def test_hook_script_blocks_when_grep_lacks_perl_regex(tmp_path: Path) -> None:
