@@ -67,6 +67,24 @@ exit 0
 """
 
 
+def _strip_gate(content: str) -> str:
+    """Remove a previously installed bypass gate block from hook content."""
+    lines = content.split("\n")
+    try:
+        marker_idx = next(
+            i for i, line in enumerate(lines) if line.strip() == HOOK_MARKER
+        )
+    except StopIteration:
+        return content
+    start = marker_idx
+    if start > 0 and lines[start - 1].strip() == "#!/usr/bin/env bash":
+        start -= 1
+    for end in range(marker_idx, len(lines)):
+        if lines[end] == "exit 0":
+            return "\n".join(lines[:start] + lines[end + 1 :]).strip("\n")
+    return content
+
+
 def symlinked_path_component(path: Path) -> Path | None:
     """Return a symlinked component in path without resolving the path."""
     absolute = Path(os.path.abspath(path))
@@ -165,6 +183,8 @@ def install_hook(repo_path: Path, skill_root: Path, dry_run: bool = False) -> di
     hooks_dir.mkdir(parents=True, exist_ok=True)
 
     new_hook = hook_script(str(skill_root))
+    if existing and HOOK_MARKER in existing:
+        existing = _strip_gate(existing)
     if existing:
         # Run the gate before any pre-existing hook content so an early
         # `exit 0` there cannot skip it; drop the gate's own exit 0 so the

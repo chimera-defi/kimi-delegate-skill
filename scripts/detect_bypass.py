@@ -4,11 +4,13 @@
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import os
 import re
 import shlex
 import sys
+import tokenize
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -400,7 +402,7 @@ _SHELL_C_RE = re.compile(
     r"(?P<prefix>^|&&\s*|\|\|\s*|;\s*|\|\s*|\n\s*)"
     r"(?:(?:sudo|env|exec|eval|timeout|nice|nohup|setsid|stdbuf|ionice|taskset|xargs)\s+(?:-[^\s;&|()]+(?:\s+[^\s;&|()]+)?|[0-9][0-9.]*[sm]?(?:\s+[0-9][0-9.]*[sm]?)?)*\s*|command(?:\s+(?!-v\b|-V\b)-[A-Za-z]+)*(?!\s+-[vV]\b)\s+)*"
     r"(?:[A-Z_]+=\S+\s+)*"
-    r"(?:(?:bash|sh|zsh|dash|ksh)\s+"
+    r"(?:(?:[^\s;&|()]*/)?(?:bash|sh|zsh|dash|ksh)\s+"
     r"(?:-[A-Za-z]+\s+)*(?:-[A-Za-z]*c[A-Za-z]*|--command)\s+"
     r"|eval\s+)"
 )
@@ -456,6 +458,28 @@ def unwrap_shell_c(command: str) -> str:
     return text
 
 
+def _python_string_spans(body: str) -> list[tuple[int, int]]:
+    """Absolute character spans of Python string literals in a `-c` body."""
+    lines = body.splitlines(keepends=True)
+    offsets: list[int] = []
+    pos = 0
+    for line in lines:
+        offsets.append(pos)
+        pos += len(line)
+    try:
+        tokens = list(tokenize.generate_tokens(io.StringIO(body).readline))
+    except (tokenize.TokenError, IndentationError, SyntaxError):
+        return []
+    spans: list[tuple[int, int]] = []
+    for tok in tokens:
+        if tok.type != tokenize.STRING:
+            continue
+        start = offsets[tok.start[0] - 1] + tok.start[1]
+        end = offsets[tok.end[0] - 1] + tok.end[1]
+        spans.append((start, end))
+    return spans
+
+
 def unwrap_python_exec(text: str) -> str:
     """Pull command strings handed to exec helpers inside `python -c` bodies.
 
@@ -476,22 +500,24 @@ def unwrap_python_exec(text: str) -> str:
             body = re.sub(r'\\(["\\])', r"\1", body)
     else:
         body = arg
+    string_spans = _python_string_spans(body)
     lits: list[str] = []
     for lm in re.finditer(
         r"(?:os\.system|os\.popen|popen|subprocess\.(?:run|call|check_output|check_call|Popen)"
-        r"|os\.exec\w*|eval|exec|commands\.getoutput|\.system)\s*\(\s*(?:\[)?\s*(['\"])(.*?)\1",
+        r"|os\.exec\w*|eval|exec|commands\.getoutput|\.system)\s*\(\s*(\[)?\s*(['\"])(.*?)\2",
         body,
         re.DOTALL,
     ):
-        lit = lm.group(2)
+        if any(a <= lm.start() < b for a, b in string_spans):
+            continue
+        lit = lm.group(3)
+        quotes = [lm.group(2)]
         tail = body[lm.end() :]
-        if body[lm.end() :].lstrip().startswith("["):
+        if lm.group(1):
             strings = re.findall(r"(['\"])(.*?)\1", tail.split("]", 1)[0], re.DOTALL)
-            lit = " ".join(s for _, s in strings)
+            lit = " ".join([lit] + [s for _, s in strings])
+            quotes += [q for q, _ in strings]
         if re.search(r"pi-kimi-subagent|pi\s+--provider|--provider\s+kimi-coding", lit):
-            quotes = [lm.group(1)]
-            if tail.lstrip().startswith("["):
-                quotes = [q for q, _ in re.findall(r"(['\"])(.*?)\1", tail.split("]", 1)[0], re.DOTALL)]
             if '"' in quotes:
                 lit = re.sub(r'\\(["\\])', r"\1", lit)
             lits.append(lit)

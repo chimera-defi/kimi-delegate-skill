@@ -686,6 +686,7 @@ def test_executor_forms_are_detected(tmp_path: Path) -> None:
         "find . -exec pi-kimi-subagent fix \\;",
         "bash -c 'eval pi-kimi-subagent fix'",
         "python3 -c \"import os; os.system('pi-kimi-subagent fix')\"",
+        "python3 -c \"import subprocess; subprocess.run(['/bin/sh','-c','pi-kimi-subagent fix'])\"",
     ]
     lines = [
         {
@@ -701,3 +702,27 @@ def test_executor_forms_are_detected(tmp_path: Path) -> None:
     session.write_text("\n".join(json.dumps(line) for line in lines) + "\n", encoding="utf-8")
     hits = mod.parse_bypasses_claude(session)
     assert len(hits) == len(commands)
+
+
+def test_python_print_of_exec_string_is_not_a_bypass(tmp_path: Path) -> None:
+    root = Path(__file__).resolve().parents[2]
+    mod = load_module(root / "scripts" / "detect_bypass.py")
+    session = tmp_path / "session.jsonl"
+    commands = [
+        "python3 -c \"print('os.system(\\\"pi-kimi-subagent fix\\\")')\"",
+        "python3 -c 'print(\"os.system(pi-kimi-subagent fix)\")'",
+    ]
+    lines = [
+        {
+            "timestamp": "2026-05-08T10:00:00Z",
+            "message": {
+                "content": [
+                    {"type": "tool_use", "name": "Bash", "input": {"command": cmd}}
+                ]
+            },
+        }
+        for cmd in commands
+    ]
+    session.write_text("\n".join(json.dumps(line) for line in lines) + "\n", encoding="utf-8")
+    hits = mod.parse_bypasses_claude(session)
+    assert hits == []
