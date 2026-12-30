@@ -67,6 +67,54 @@ exit 0
 """
 
 
+_GATE_RESTORE = ["set +e", "set +u", "set +o pipefail"]
+
+
+def _gate_leads(content: str) -> bool:
+    """True when the bypass gate is the first block of the hook."""
+    lines = content.split("\n")
+    try:
+        marker_idx = next(
+            i for i, line in enumerate(lines) if line.strip() == HOOK_MARKER
+        )
+    except StopIteration:
+        return False
+    for i, line in enumerate(lines[:marker_idx]):
+        if i == 0 and line.strip() == "#!/usr/bin/env bash":
+            continue
+        if line.strip():
+            return False
+    return True
+
+
+def _strip_gate(content: str) -> str:
+    """Remove a previously installed bypass gate block from hook content."""
+    lines = content.split("\n")
+    try:
+        marker_idx = next(
+            i for i, line in enumerate(lines) if line.strip() == HOOK_MARKER
+        )
+    except StopIteration:
+        return content
+    start = marker_idx
+    if start > 0 and lines[start - 1].strip() == "#!/usr/bin/env bash":
+        start -= 1
+    end = None
+    for i in range(marker_idx, len(lines)):
+        if lines[i : i + len(_GATE_RESTORE)] == _GATE_RESTORE:
+            end = i + len(_GATE_RESTORE) - 1
+            break
+        if lines[i] == "exit 0":
+            end = i
+            break
+    if end is None:
+        return content
+    block = "\n".join(lines[marker_idx : end + 1])
+    if "detect_bypass.py" not in block or "BYPASS_COUNT=" not in block:
+        return content
+    return "\n".join(lines[:start] + lines[end + 1 :]).strip("\n")
+
+
 def symlinked_path_component(path: Path) -> Path | None:
     """Return a symlinked component in path without resolving the path."""
     absolute = Path(os.path.abspath(path))
@@ -142,7 +190,12 @@ def install_hook(repo_path: Path, skill_root: Path, dry_run: bool = False) -> di
             "hook_path": str(hook_path),
         }
 
-    if HOOK_MARKER in existing:
+    if (
+        HOOK_MARKER in existing
+        and "detect_bypass.py" in existing
+        and shlex.quote(str(skill_root)) in existing
+        and _gate_leads(existing)
+    ):
         return {
             "repo": str(repo_path),
             "status": "already_installed",
@@ -161,9 +214,17 @@ def install_hook(repo_path: Path, skill_root: Path, dry_run: bool = False) -> di
     hooks_dir.mkdir(parents=True, exist_ok=True)
 
     new_hook = hook_script(str(skill_root))
+    if existing and HOOK_MARKER in existing:
+        existing = _strip_gate(existing)
     if existing:
-        # Append after existing hook content
-        new_hook = existing.rstrip("\n") + "\n\n" + new_hook
+        # Run the gate before any pre-existing hook content so an early
+        # `exit 0` there cannot skip it; drop the gate's own exit 0 so the
+        # pre-existing hook still runs, with shell options restored for it.
+        lines = new_hook.rstrip("\n").split("\n")
+        if lines and lines[-1] == "exit 0":
+            lines = lines[:-1]
+        gate = "\n".join(lines)
+        new_hook = gate + "\n\nset +e\nset +u\nset +o pipefail\n\n" + existing.rstrip("\n")
 
     fd, tmp_path = tempfile.mkstemp(dir=str(hooks_dir), prefix=".pre-commit.", text=True)
     try:
