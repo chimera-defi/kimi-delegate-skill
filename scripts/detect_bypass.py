@@ -4,11 +4,13 @@
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import os
 import re
 import shlex
 import sys
+import tokenize
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -55,7 +57,9 @@ _WRAP_START = (
     r"(?:" + _SUDO_PREFIX +     r"|(?:env|nice|nohup|setsid|stdbuf|ionice)"
     r"(?>\s+(?:-[^\s;&|()]+|[A-Z_][A-Z0-9_]*=[^\s;&|()]+|[0-9][0-9.]*[sm]?)){0,4}\s+"
     r"|xargs(?>\s+(?:sudo|env|nice|nohup|setsid|stdbuf|ionice|xargs|timeout|taskset)\b|\s+-[^\s;&|()]+|\s+[A-Z_][A-Z0-9_]*=[^\s;&|()]+){0,4}\s+"
-    r"|" + _TIMEOUT_PREFIX + r"|" + _TASKSET_PREFIX + r"|[A-Z_]+=\S+\s+)*"
+    r"|" + _TIMEOUT_PREFIX + r"|" + _TASKSET_PREFIX
+    + r"|(?:eval|exec(?:\s+-[A-Za-z]+(?:\s+[^\s;&|()]+)?)*|command(?:\s+(?!-v\b|-V\b)-[A-Za-z]+(?:\s+[^\s;&|()]+)?)*)\s+"
+    + r"|[A-Z_]+=\S+\s+)*"
 )
 _KIMI_NAME = r"pi-kimi-subagent\b"
 _SUBSHELL_START = r"(?:\$\(|\`|(?:\A|(?<=\s))\()(?:\s*(?:" + _WRAP_START + r"))?"
@@ -243,8 +247,26 @@ def is_delegate_command(command: str) -> bool:
     return False
 
 
+def _python_c_exec_bypass(command: str) -> bool:
+    """True when a `python -c` body hands a real Kimi command to an exec helper."""
+    lifted = unwrap_python_exec(command)
+    if lifted == command:
+        return False
+    text = _normalize_chain_operators(unwrap_shell_c(lifted))
+    for seg in _split_chain_outside_quotes(text):
+        seg = seg.lstrip()
+        flat = unwrap_shell_c(seg)
+        if kimi_invocation(seg) and not (
+            _is_help_probe(seg) or _is_help_probe(flat)
+        ):
+            return True
+    return False
+
+
 def is_false_positive_command(command: str) -> bool:
     """Ignore literal/search/probe commands that are not real delegation bypasses."""
+    if _python_c_exec_bypass(command):
+        return False
     for inner in _exec_containers(command):
         inner_cmd = inner.lstrip()
         if kimi_invocation(inner_cmd) and not (
@@ -315,6 +337,7 @@ def _is_help_probe(seg: str) -> bool:
     while True:
         m = re.match(
             r"(?:sudo(?:\s+-\S+(?:\s+(?!pi-kimi-subagent\b|pi\b)\S+)?)*\s+"
+            r"|(?:eval|exec(?:\s+-[A-Za-z]+)*|command(?:\s+-[A-Za-z]+)*)\s+"
             r"|(?:env|nice|nohup|setsid|stdbuf|ionice|xargs)(?:\s+(?!pi-kimi-subagent\b|pi\b)\S+){0,3}\s+"
             r"|timeout(?:\s+(?:-\S+(?:\s+(?!pi-kimi-subagent\b|pi\b)\S+)?|[0-9][0-9.]*[sm]?))*\s+"
             r"|taskset(?:\s+(?:-\S+(?:\s+(?!pi-kimi-subagent\b|pi\b)\S+)?|(?!pi-kimi-subagent\b|pi\b)[^\s;&|()]+))*\s+"
@@ -377,9 +400,11 @@ def _chain_outside_quotes(s: str) -> int:
 
 _SHELL_C_RE = re.compile(
     r"(?P<prefix>^|&&\s*|\|\|\s*|;\s*|\|\s*|\n\s*)"
-    r"(?:(?:sudo|env)\s+)*(?:[A-Z_]+=\S+\s+)*"
-    r"(?:bash|sh|zsh|dash|ksh)\s+"
+    r"(?:(?:sudo|env|exec|eval|timeout|nice|nohup|setsid|stdbuf|ionice|taskset|xargs)\s+(?:-[^\s;&|()]+(?:\s+[^\s;&|()]+)?|[0-9][0-9.]*[sm]?(?:\s+[0-9][0-9.]*[sm]?)?)*\s*|command(?:\s+(?!-v\b|-V\b)-[A-Za-z]+)*(?!\s+-[vV]\b)\s+)*"
+    r"(?:[A-Z_]+=\S+\s+)*"
+    r"(?:(?:[^\s;&|()]*/)?(?:bash|sh|zsh|dash|ksh)\s+"
     r"(?:-[A-Za-z]+\s+)*(?:-[A-Za-z]*c[A-Za-z]*|--command)\s+"
+    r"|eval\s+)"
 )
 
 
@@ -433,9 +458,195 @@ def unwrap_shell_c(command: str) -> str:
     return text
 
 
+def _python_string_spans(body: str) -> list[tuple[int, int]]:
+    """Absolute character spans of Python string literals in a `-c` body."""
+    lines = body.splitlines(keepends=True)
+    offsets: list[int] = []
+    pos = 0
+    for line in lines:
+        offsets.append(pos)
+        pos += len(line)
+    try:
+        tokens = list(tokenize.generate_tokens(io.StringIO(body).readline))
+    except (tokenize.TokenError, IndentationError, SyntaxError):
+        return []
+    spans: list[tuple[int, int]] = []
+    for tok in tokens:
+        if tok.type != tokenize.STRING:
+            continue
+        start = offsets[tok.start[0] - 1] + tok.start[1]
+        end = offsets[tok.end[0] - 1] + tok.end[1]
+        spans.append((start, end))
+    return spans
+
+
+def unwrap_python_exec(text: str) -> str:
+    """Pull command strings handed to exec helpers inside `python -c` bodies.
+
+    `python3 -c "os.system('pi-kimi-subagent fix')"` runs the raw subagent even
+    though the name sits inside Python string literals, so lift those literals
+    out as shell command text before invocation checks run.
+    """
+    m = re.search(
+        r"(?:^|&&\s*|\|\|\s*|;\s*|\|\s*|\n\s*)python3?\s+-c\s+(\"[^\"]*\"|'[^']*'|[^\s;&|()]+)",
+        text,
+    )
+    if not m:
+        return text
+    arg = m.group(1)
+    if arg[:1] in ("'", '"'):
+        body = arg[1:-1]
+        if arg[0] == '"':
+            body = re.sub(r'\\(["\\])', r"\1", body)
+    else:
+        body = arg
+    string_spans = _python_string_spans(body)
+    lits: list[str] = []
+    for lm in re.finditer(
+        r"(?:os\.system|os\.popen|popen|subprocess\.(?:run|call|check_output|check_call|Popen)"
+        r"|os\.exec\w*|eval|exec|commands\.getoutput|\.system)\s*\(\s*(\[)?\s*(['\"])(.*?)\2",
+        body,
+        re.DOTALL,
+    ):
+        if any(a <= lm.start() < b for a, b in string_spans):
+            continue
+        lit = lm.group(3)
+        quotes = [lm.group(2)]
+        tail = body[lm.end() :]
+        if lm.group(1):
+            strings = re.findall(r"(['\"])(.*?)\1", tail.split("]", 1)[0], re.DOTALL)
+            lit = " ".join([lit] + [s for _, s in strings])
+            quotes += [q for q, _ in strings]
+        if re.search(r"pi-kimi-subagent|pi\s+--provider|--provider\s+kimi-coding", lit):
+            if '"' in quotes:
+                lit = re.sub(r'\\(["\\])', r"\1", lit)
+            lits.append(lit)
+    if not lits:
+        return text
+    return text[: m.start()] + " ; ".join(lits) + text[m.end() :]
+
+
+def unwrap_herestring(text: str) -> str:
+    """Feed herestring scripts of shell interpreters back as command text."""
+    m = re.search(
+        r"(?:bash|sh|zsh|dash|ksh)\s+<<<\s*(\"[^\"]*\"|'[^']*')",
+        text,
+    )
+    if not m:
+        return text
+    arg = m.group(1)
+    inner = arg[1:-1]
+    if arg[0] == '"':
+        inner = re.sub(r'\\(["\\])', r"\1", inner)
+    return text[: m.start()] + inner + text[m.end() :]
+
+
+def unwrap_procsub(text: str) -> str:
+    """Lift literals generated inside `<(...)` fed to a shell interpreter."""
+    m = re.search(
+        r"(?:bash|sh|zsh|dash|ksh|source|\.)\s+<\((.+)\)",
+        text,
+    )
+    if not m:
+        return text
+    inner = m.group(1)
+    lits = re.findall(r"['\"]([^'\"]*)['\"]", inner)
+    if not lits:
+        stripped = re.sub(r"^(?:echo|cat|printf)\s+", "", inner)
+        if stripped and stripped != inner:
+            lits = [stripped]
+    if not lits:
+        return text
+    return text[: m.start()] + " ; ".join(lits) + text[m.end() :]
+
+
+def unwrap_interpreter_exec(text: str) -> str:
+    """Lift exec-helper command strings out of perl/ruby/node -e bodies."""
+    m = re.search(
+        r"(?:^|&&\s*|\|\|\s*|;\s*|\|\s*|\n\s*)(?:perl|ruby|node)\s+-e\s+(\"[^\"]*\"|'[^']*'|[^\s;&|()]+)",
+        text,
+    )
+    if not m:
+        return text
+    arg = m.group(1)
+    if arg[:1] in ("'", '"'):
+        body = arg[1:-1]
+        if arg[0] == '"':
+            body = re.sub(r'\\(["\\])', r"\1", body)
+    else:
+        body = arg
+    lang = "perl" if "perl" in m.group(0) else "ruby" if "ruby" in m.group(0) else "node"
+    lits: list[str] = []
+
+    def keep(lit: str) -> None:
+        if re.search(r"pi-kimi-subagent|pi\s+--provider|--provider\s+kimi-coding", lit):
+            lits.append(lit)
+
+    if lang != "node":
+        for bm in re.finditer(r"`([^`]*)`", body):
+            keep(bm.group(1))
+    if lang == "node":
+        helper_re = r"(?:execSync|execFile|spawn|exec|fork|system)\s*\(\s*([\"'])(.*?)\1"
+    elif lang == "ruby":
+        helper_re = r"(?:system|exec|qx|open|spawn|`)\s*\(?\s*([\"'])(.*?)\1"
+    else:
+        helper_re = r"(?:system|exec|qx|open|spawn)\s*\(?\s*([\"'])(.*?)\1"
+    for lm in re.finditer(helper_re, body, re.DOTALL):
+        lit = lm.group(2)
+        if lm.group(1) == '"':
+            lit = re.sub(r'\\(["\\])', r"\1", lit)
+        keep(lit)
+    if not lits:
+        return text
+    return text[: m.start()] + " ; ".join(lits) + text[m.end() :]
+
+
+def _find_exec_args(text: str) -> list[str]:
+    """Command texts handed to find -exec/-execdir, outside quotes."""
+    args: list[str] = []
+    spans = _quoted_spans(text)
+    for m in re.finditer(r"-exec(?:dir)?\s+", text):
+        if any(a <= m.start() < b for a, b in spans):
+            continue
+        i = m.end()
+        n = len(text)
+        q = None
+        start = i
+        while i < n:
+            ch = text[i]
+            if q:
+                if q == '"' and ch == "\\":
+                    i += 2
+                    continue
+                if ch == q:
+                    q = None
+                i += 1
+                continue
+            if ch in ("'", '"'):
+                q = ch
+                i += 1
+                continue
+            if ch == "\\":
+                i += 2
+                continue
+            if ch in (";", "+"):
+                break
+            i += 1
+        args.append(text[start:i])
+    return args
+
+
 def kimi_invocation(text: str) -> bool:
     """True when a raw Kimi subagent is actually invoked, outside inert quotes."""
-    t = _normalize_chain_operators(unwrap_shell_c(text))
+    unwrapped = text
+    for _ in range(3):
+        unwrapped = unwrap_interpreter_exec(
+            unwrap_python_exec(unwrap_herestring(unwrap_procsub(unwrap_shell_c(unwrapped))))
+        )
+    t = _normalize_chain_operators(unwrapped)
+    for inner in _find_exec_args(t):
+        if kimi_invocation(inner):
+            return True
     spans = _quoted_spans(t)
     pos = 0
     while True:

@@ -112,6 +112,35 @@ def test_install_hook_is_idempotent(tmp_path: Path) -> None:
     assert second["status"] == "already_installed"
 
 
+def test_install_hook_replaces_gate_on_skill_root_change(tmp_path: Path) -> None:
+    mod = load_module(
+        Path(__file__).resolve().parents[2] / "scripts" / "install_git_hooks.py"
+    )
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    hooks_dir = tmp_path / "hooks"
+    old_root = tmp_path / "old-skill-root"
+    new_root = tmp_path / "new-skill-root"
+    old_root.mkdir()
+    new_root.mkdir()
+    hooks_dir.mkdir()
+    (hooks_dir / "pre-commit").write_text(
+        "#!/bin/sh\necho keep-me\nexit 0\n", encoding="utf-8"
+    )
+
+    with mock.patch.object(mod, "resolve_hooks_dir", return_value=hooks_dir):
+        mod.install_hook(repo, old_root, dry_run=False)
+        result = mod.install_hook(repo, new_root, dry_run=False)
+
+    content = (hooks_dir / "pre-commit").read_text(encoding="utf-8")
+    assert result["status"] == "installed"
+    assert content.count(mod.HOOK_MARKER) == 1
+    assert str(new_root) in content
+    assert str(old_root) not in content
+    assert "echo keep-me" in content
+    assert content.index(mod.HOOK_MARKER) < content.index("echo keep-me")
+
+
 def test_hook_script_blocks_when_grep_lacks_perl_regex(tmp_path: Path) -> None:
     mod = load_module(
         Path(__file__).resolve().parents[2] / "scripts" / "install_git_hooks.py"
