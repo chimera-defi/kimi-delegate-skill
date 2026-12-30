@@ -142,7 +142,11 @@ def install_hook(repo_path: Path, skill_root: Path, dry_run: bool = False) -> di
             "hook_path": str(hook_path),
         }
 
-    if HOOK_MARKER in existing:
+    if (
+        HOOK_MARKER in existing
+        and "detect_bypass.py" in existing
+        and shlex.quote(str(skill_root)) in existing
+    ):
         return {
             "repo": str(repo_path),
             "status": "already_installed",
@@ -162,8 +166,14 @@ def install_hook(repo_path: Path, skill_root: Path, dry_run: bool = False) -> di
 
     new_hook = hook_script(str(skill_root))
     if existing:
-        # Append after existing hook content
-        new_hook = existing.rstrip("\n") + "\n\n" + new_hook
+        # Run the gate before any pre-existing hook content so an early
+        # `exit 0` there cannot skip it; drop the gate's own exit 0 so the
+        # pre-existing hook still runs, with shell options restored for it.
+        lines = new_hook.rstrip("\n").split("\n")
+        if lines and lines[-1] == "exit 0":
+            lines = lines[:-1]
+        gate = "\n".join(lines)
+        new_hook = gate + "\n\nset +e\nset +u\nset +o pipefail\n\n" + existing.rstrip("\n")
 
     fd, tmp_path = tempfile.mkstemp(dir=str(hooks_dir), prefix=".pre-commit.", text=True)
     try:
