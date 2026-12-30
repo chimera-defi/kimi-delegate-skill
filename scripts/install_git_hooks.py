@@ -70,21 +70,17 @@ exit 0
 _GATE_RESTORE = ["set +e", "set +u", "set +o pipefail"]
 
 
-def _gate_leads(content: str) -> bool:
-    """True when the bypass gate is the first block of the hook."""
-    lines = content.split("\n")
-    try:
-        marker_idx = next(
-            i for i, line in enumerate(lines) if line.strip() == HOOK_MARKER
-        )
-    except StopIteration:
-        return False
-    for i, line in enumerate(lines[:marker_idx]):
-        if i == 0 and line.strip() == "#!/usr/bin/env bash":
-            continue
-        if line.strip():
-            return False
-    return True
+def _gate_intact(content: str, skill_root: str) -> bool:
+    """True when content starts with the exact gate for this skill root."""
+    expected = hook_script(skill_root)
+    if content.startswith(expected):
+        return True
+    lines = expected.rstrip("\n").split("\n")
+    if lines and lines[-1] == "exit 0":
+        lines = lines[:-1]
+    gate = "\n".join(lines)
+    prefix = gate + "\n\n" + "\n".join(_GATE_RESTORE)
+    return content.startswith(prefix)
 
 
 def _strip_gate(content: str) -> str:
@@ -190,12 +186,7 @@ def install_hook(repo_path: Path, skill_root: Path, dry_run: bool = False) -> di
             "hook_path": str(hook_path),
         }
 
-    if (
-        HOOK_MARKER in existing
-        and "detect_bypass.py" in existing
-        and shlex.quote(str(skill_root)) in existing
-        and _gate_leads(existing)
-    ):
+    if _gate_intact(existing, str(skill_root)):
         return {
             "repo": str(repo_path),
             "status": "already_installed",

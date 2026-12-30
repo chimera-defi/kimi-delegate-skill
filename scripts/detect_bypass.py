@@ -480,6 +480,14 @@ def _python_string_spans(body: str) -> list[tuple[int, int]]:
     return spans
 
 
+_CMD_WRAP_PREFIX = (
+    r"(?:(?:sudo|env|exec|eval|timeout|nice|nohup|setsid|stdbuf|ionice|taskset|xargs)\s+"
+    r"(?:-[^\s;&|()]+(?:\s+[^\s;&|()]+)?|[0-9][0-9.]*[sm]?(?:\s+[0-9][0-9.]*[sm]?)?)*\s*"
+    r"|command(?:\s+(?!-v\b|-V\b)-[A-Za-z]+)*(?!\s+-[vV]\b)\s+)*"
+    r"(?:[A-Z_]+=\S+\s+)*"
+)
+
+
 def unwrap_python_exec(text: str) -> str:
     """Pull command strings handed to exec helpers inside `python -c` bodies.
 
@@ -487,43 +495,56 @@ def unwrap_python_exec(text: str) -> str:
     though the name sits inside Python string literals, so lift those literals
     out as shell command text before invocation checks run.
     """
-    m = re.search(
-        r"(?:^|&&\s*|\|\|\s*|;\s*|\|\s*|\n\s*)python3?\s+-c\s+(\"[^\"]*\"|'[^']*'|[^\s;&|()]+)",
-        text,
+    pieces: list[str] = []
+    pos = 0
+    changed = False
+    pattern = re.compile(
+        r"(?P<prefix>^|&&\s*|\|\|\s*|;\s*|\|\s*|\n\s*)"
+        + _CMD_WRAP_PREFIX
+        + r"python3?\s+(?:-[A-Za-z]+\s+)*-c\s+(\"[^\"]*\"|'[^']*'|[^\s;&|()]+)"
     )
-    if not m:
-        return text
-    arg = m.group(1)
-    if arg[:1] in ("'", '"'):
-        body = arg[1:-1]
-        if arg[0] == '"':
-            body = re.sub(r'\\(["\\])', r"\1", body)
-    else:
-        body = arg
-    string_spans = _python_string_spans(body)
-    lits: list[str] = []
-    for lm in re.finditer(
-        r"(?:os\.system|os\.popen|popen|subprocess\.(?:run|call|check_output|check_call|Popen)"
-        r"|os\.exec\w*|eval|exec|commands\.getoutput|\.system)\s*\(\s*(\[)?\s*(['\"])(.*?)\2",
-        body,
-        re.DOTALL,
-    ):
-        if any(a <= lm.start() < b for a, b in string_spans):
+    for m in pattern.finditer(text):
+        if m.start() < pos:
             continue
-        lit = lm.group(3)
-        quotes = [lm.group(2)]
-        tail = body[lm.end() :]
-        if lm.group(1):
-            strings = re.findall(r"(['\"])(.*?)\1", tail.split("]", 1)[0], re.DOTALL)
-            lit = " ".join([lit] + [s for _, s in strings])
-            quotes += [q for q, _ in strings]
-        if re.search(r"pi-kimi-subagent|pi\s+--provider|--provider\s+kimi-coding", lit):
-            if '"' in quotes:
-                lit = re.sub(r'\\(["\\])', r"\1", lit)
-            lits.append(lit)
-    if not lits:
+        arg = m.group(2)
+        if arg[:1] in ("'", '"'):
+            body = arg[1:-1]
+            if arg[0] == '"':
+                body = re.sub(r'\\(["\\])', r"\1", body)
+        else:
+            body = arg
+        string_spans = _python_string_spans(body)
+        lits: list[str] = []
+        for lm in re.finditer(
+            r"(?:os\.system|os\.popen|popen|subprocess\.(?:run|call|check_output|check_call|Popen)"
+            r"|os\.exec\w*|eval|exec|commands\.getoutput|\.system)\s*\(\s*(\[)?\s*(['\"])(.*?)\2",
+            body,
+            re.DOTALL,
+        ):
+            if any(a <= lm.start() < b for a, b in string_spans):
+                continue
+            lit = lm.group(3)
+            quotes = [lm.group(2)]
+            tail = body[lm.end() :]
+            if lm.group(1):
+                strings = re.findall(r"(['\"])(.*?)\1", tail.split("]", 1)[0], re.DOTALL)
+                lit = " ".join([lit] + [s for _, s in strings])
+                quotes += [q for q, _ in strings]
+            if re.search(r"pi-kimi-subagent|pi\s+--provider|--provider\s+kimi-coding", lit):
+                if '"' in quotes:
+                    lit = re.sub(r'\\(["\\])', r"\1", lit)
+                lits.append(lit)
+        if not lits:
+            continue
+        pieces.append(text[pos : m.start()])
+        pieces.append(m.group("prefix"))
+        pieces.append(" ; ".join(lits))
+        pos = m.end()
+        changed = True
+    if not changed:
         return text
-    return text[: m.start()] + " ; ".join(lits) + text[m.end() :]
+    pieces.append(text[pos:])
+    return "".join(pieces)
 
 
 def unwrap_herestring(text: str) -> str:
@@ -562,43 +583,56 @@ def unwrap_procsub(text: str) -> str:
 
 def unwrap_interpreter_exec(text: str) -> str:
     """Lift exec-helper command strings out of perl/ruby/node -e bodies."""
-    m = re.search(
-        r"(?:^|&&\s*|\|\|\s*|;\s*|\|\s*|\n\s*)(?:perl|ruby|node)\s+-e\s+(\"[^\"]*\"|'[^']*'|[^\s;&|()]+)",
-        text,
+    pieces: list[str] = []
+    pos = 0
+    changed = False
+    pattern = re.compile(
+        r"(?P<prefix>^|&&\s*|\|\|\s*|;\s*|\|\s*|\n\s*)"
+        + _CMD_WRAP_PREFIX
+        + r"(perl|ruby|node)\s+(?:-[A-Za-z]+\s+)*-e\s+(\"[^\"]*\"|'[^']*'|[^\s;&|()]+)"
     )
-    if not m:
-        return text
-    arg = m.group(1)
-    if arg[:1] in ("'", '"'):
-        body = arg[1:-1]
-        if arg[0] == '"':
-            body = re.sub(r'\\(["\\])', r"\1", body)
-    else:
-        body = arg
-    lang = "perl" if "perl" in m.group(0) else "ruby" if "ruby" in m.group(0) else "node"
-    lits: list[str] = []
+    for m in pattern.finditer(text):
+        if m.start() < pos:
+            continue
+        arg = m.group(3)
+        if arg[:1] in ("'", '"'):
+            body = arg[1:-1]
+            if arg[0] == '"':
+                body = re.sub(r'\\(["\\])', r"\1", body)
+        else:
+            body = arg
+        lang = m.group(2)
+        lits: list[str] = []
 
-    def keep(lit: str) -> None:
-        if re.search(r"pi-kimi-subagent|pi\s+--provider|--provider\s+kimi-coding", lit):
-            lits.append(lit)
+        def keep(lit: str) -> None:
+            if re.search(r"pi-kimi-subagent|pi\s+--provider|--provider\s+kimi-coding", lit):
+                lits.append(lit)
 
-    if lang != "node":
-        for bm in re.finditer(r"`([^`]*)`", body):
-            keep(bm.group(1))
-    if lang == "node":
-        helper_re = r"(?:execSync|execFile|spawn|exec|fork|system)\s*\(\s*([\"'])(.*?)\1"
-    elif lang == "ruby":
-        helper_re = r"(?:system|exec|qx|open|spawn|`)\s*\(?\s*([\"'])(.*?)\1"
-    else:
-        helper_re = r"(?:system|exec|qx|open|spawn)\s*\(?\s*([\"'])(.*?)\1"
-    for lm in re.finditer(helper_re, body, re.DOTALL):
-        lit = lm.group(2)
-        if lm.group(1) == '"':
-            lit = re.sub(r'\\(["\\])', r"\1", lit)
-        keep(lit)
-    if not lits:
+        if lang != "node":
+            for bm in re.finditer(r"`([^`]*)`", body):
+                keep(bm.group(1))
+        if lang == "node":
+            helper_re = r"(?:execSync|execFile|spawn|exec|fork|system)\s*\(\s*([\"'])(.*?)\1"
+        elif lang == "ruby":
+            helper_re = r"(?:system|exec|qx|open|spawn|`)\s*\(?\s*([\"'])(.*?)\1"
+        else:
+            helper_re = r"(?:system|exec|qx|open|spawn)\s*\(?\s*([\"'])(.*?)\1"
+        for lm in re.finditer(helper_re, body, re.DOTALL):
+            lit = lm.group(2)
+            if lm.group(1) == '"':
+                lit = re.sub(r'\\(["\\])', r"\1", lit)
+            keep(lit)
+        if not lits:
+            continue
+        pieces.append(text[pos : m.start()])
+        pieces.append(m.group("prefix"))
+        pieces.append(" ; ".join(lits))
+        pos = m.end()
+        changed = True
+    if not changed:
         return text
-    return text[: m.start()] + " ; ".join(lits) + text[m.end() :]
+    pieces.append(text[pos:])
+    return "".join(pieces)
 
 
 def _find_exec_args(text: str) -> list[str]:
