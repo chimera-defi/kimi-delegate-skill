@@ -506,7 +506,7 @@ def unwrap_python_exec(text: str) -> str:
     pattern = re.compile(
         r"(?P<prefix>^|&&\s*|\|\|\s*|;\s*|\|\s*|\n\s*)"
         + _CMD_WRAP_PREFIX
-        + r"python3?\s+(?:-[A-Za-z]+\s+)*-c\s+(" + _SHELL_ARG + r"|[^\s;&|()]+)"
+        + r"(?:[^\s;&|()]*/)?python3?(?:\.\d+)?\s+(?:-[A-Za-z]+\s+)*-c\s+(" + _SHELL_ARG + r"|[^\s;&|()]+)"
     )
     for m in pattern.finditer(text):
         if m.start() < pos:
@@ -620,7 +620,7 @@ def unwrap_interpreter_exec(text: str) -> str:
     pattern = re.compile(
         r"(?P<prefix>^|&&\s*|\|\|\s*|;\s*|\|\s*|\n\s*)"
         + _CMD_WRAP_PREFIX
-        + r"(perl|ruby|node)\s+(?:-[A-Za-z]+\s+)*(?:-e|--eval)\s+(" + _SHELL_ARG + r"|[^\s;&|()]+)"
+        + r"(?:[^\s;&|()]*/)?(perl|ruby|node)\s+(?:-[A-Za-z]+\s+)*(?:-e|--eval)\s+(" + _SHELL_ARG + r"|[^\s;&|()]+)"
     )
     for m in pattern.finditer(text):
         if m.start() < pos:
