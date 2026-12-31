@@ -350,6 +350,7 @@ def _is_help_probe(seg: str) -> bool:
             break
         s = s[m.end() :]
     s = re.sub(r"--provider=", "--provider ", s, count=1)
+    s = re.sub(r"--provider\s+([\"'])kimi-coding\1", "--provider kimi-coding", s, count=1)
     return bool(
         re.match(
             r"pi-kimi-subagent --help(?![A-Za-z0-9-])|pi --provider kimi-coding --help(?![A-Za-z0-9-])",
