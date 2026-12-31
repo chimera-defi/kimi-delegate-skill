@@ -734,8 +734,12 @@ def parse_bypasses_claude(path: Path) -> list[dict[str, Any]]:
             event = json.loads(line)
         except json.JSONDecodeError:
             continue
+        if not isinstance(event, dict):
+            continue
 
         message = event.get("message", {})
+        if not isinstance(message, dict):
+            continue
         content = message.get("content")
         if not isinstance(content, list):
             continue
@@ -745,7 +749,10 @@ def parse_bypasses_claude(path: Path) -> list[dict[str, Any]]:
                 continue
             if item.get("type") != "tool_use" or item.get("name") != "Bash":
                 continue
-            command = item.get("input", {}).get("command", "")
+            tool_input = item.get("input", {})
+            if not isinstance(tool_input, dict):
+                continue
+            command = tool_input.get("command", "")
             if not isinstance(command, str):
                 continue
             effective = _normalize_chain_operators(unwrap_shell_c(command))
@@ -774,6 +781,8 @@ def extract_cmd_from_exec_args(raw: Any) -> str:
         payload = json.loads(raw)
     except json.JSONDecodeError:
         return ""
+    if not isinstance(payload, dict):
+        return ""
     cmd = payload.get("cmd")
     return cmd if isinstance(cmd, str) else ""
 
@@ -784,6 +793,8 @@ def extract_cmds_from_parallel_args(raw: Any) -> list[str]:
     try:
         payload = json.loads(raw)
     except json.JSONDecodeError:
+        return []
+    if not isinstance(payload, dict):
         return []
     tool_uses = payload.get("tool_uses")
     if not isinstance(tool_uses, list):
@@ -819,6 +830,8 @@ def iter_codex_commands(path: Path) -> list[str]:
             try:
                 event = json.loads(line)
             except json.JSONDecodeError:
+                continue
+            if not isinstance(event, dict):
                 continue
 
             event_type = event.get("type")
@@ -883,8 +896,12 @@ def codex_session_repo(session_file: Path, repo_paths: list[Path]) -> Path | Non
                     event = json.loads(line.strip())
                 except json.JSONDecodeError:
                     continue
+                if not isinstance(event, dict):
+                    continue
                 if event.get("type") == "session_meta":
                     payload = event.get("payload", {})
+                    if not isinstance(payload, dict):
+                        payload = {}
                     raw_cwd = payload.get("cwd")
                     if isinstance(raw_cwd, str):
                         return find_repo_for_cwd(Path(raw_cwd), repo_paths)
@@ -935,8 +952,12 @@ def detect_bypasses(
                         event = json.loads(line.strip())
                     except json.JSONDecodeError:
                         continue
+                    if not isinstance(event, dict):
+                        continue
                     if event.get("type") == "session_meta":
                         payload = event.get("payload", {})
+                        if not isinstance(payload, dict):
+                            payload = {}
                         raw_cwd = payload.get("cwd")
                         if isinstance(raw_cwd, str):
                             repo = find_repo_for_cwd(
@@ -978,12 +999,22 @@ def detect_bypasses(
                     event = json.loads(line)
                 except json.JSONDecodeError:
                     continue
-                content = event.get("message", {}).get("content", [])
+                if not isinstance(event, dict):
+                    continue
+                message = event.get("message", {})
+                if not isinstance(message, dict):
+                    continue
+                content = message.get("content", [])
+                if not isinstance(content, list):
+                    continue
                 for item in content:
                     if not isinstance(item, dict):
                         continue
                     if item.get("type") == "tool_use" and item.get("name") == "Bash":
-                        cmd = item.get("input", {}).get("command", "")
+                        tool_input = item.get("input", {})
+                        if not isinstance(tool_input, dict):
+                            continue
+                        cmd = tool_input.get("command", "")
                         if not isinstance(cmd, str):
                             continue
                         effective = unwrap_shell_c(cmd)
