@@ -595,6 +595,23 @@ def unwrap_procsub(text: str) -> str:
     return text[: m.start()] + " ; ".join(lits) + text[m.end() :]
 
 
+def _js_inert_spans(body: str) -> list[tuple[int, int]]:
+    """Spans of JavaScript string literals and comments in a `node -e` body."""
+    pattern = re.compile(
+        r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|`(?:\\.|[^`\\])*`'
+        r"|//[^\n]*|/\*.*?\*/"
+        # regex literals, so that the slashes in `/https?:\/\//` open no comment
+        r"|(?:^|[=(,:\[!&|?{};]|\b(?:return|typeof|case))[ \t]*/(?![/*])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n\[])+/",
+        re.DOTALL,
+    )
+    # A template literal with `${...}` runs code, so it is never counted as inert.
+    return [
+        m.span()
+        for m in pattern.finditer(body)
+        if not (m.group().startswith("`") and "${" in m.group())
+    ]
+
+
 def unwrap_interpreter_exec(text: str) -> str:
     """Lift exec-helper command strings out of perl/ruby/node -e bodies."""
     pieces: list[str] = []
@@ -631,7 +648,10 @@ def unwrap_interpreter_exec(text: str) -> str:
             helper_re = r"(?:system|exec|qx|open|spawn|`)\s*\(?\s*([\"'])(.*?)\1"
         else:
             helper_re = r"(?:system|exec|qx|open|spawn)\s*\(?\s*([\"'])(.*?)\1"
+        inert = _js_inert_spans(body) if lang == "node" else []
         for lm in re.finditer(helper_re, body, re.DOTALL):
+            if any(a <= lm.start() < b for a, b in inert):
+                continue
             lit = lm.group(2)
             if lm.group(1) == '"':
                 lit = re.sub(r'\\(["\\])', r"\1", lit)
