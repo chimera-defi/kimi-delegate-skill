@@ -604,16 +604,12 @@ def _js_inert_spans(body: str) -> list[tuple[int, int]]:
         r"|(?:^|[=(,:\[!&|?{};]|\b(?:return|typeof|case))[ \t]*/(?![/*])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n\[])+/",
         re.DOTALL,
     )
-    spans: list[tuple[int, int]] = []
-    for m in pattern.finditer(body):
-        start, end = m.span()
-        if m.group().startswith("`"):
-            # `${...}` runs as code: only the literal text around it is inert.
-            for hole in re.finditer(r"\$\{(?:[^{}]|\{[^{}]*\})*\}", m.group()):
-                spans.append((start, m.start() + hole.start()))
-                start = m.start() + hole.end()
-        spans.append((start, end))
-    return spans
+    # A template literal with `${...}` runs code, so it is never counted as inert.
+    return [
+        m.span()
+        for m in pattern.finditer(body)
+        if not (m.group().startswith("`") and "${" in m.group())
+    ]
 
 
 def unwrap_interpreter_exec(text: str) -> str:

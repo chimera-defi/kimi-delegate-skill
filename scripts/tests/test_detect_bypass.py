@@ -857,3 +857,7 @@ def test_node_helper_names_inside_strings_and_comments_are_not_bypasses(
     lines[0]["message"]["content"][0]["input"]["command"] = kw
     session.write_text(json.dumps(lines[0]) + "\n", encoding="utf-8")
     assert [h["command"] for h in mod.parse_bypasses_claude(session)] == [kw]
+    nested = 'node -e \'`${JSON.stringify({a: {b: require("child_process").execSync("pi-kimi-subagent fix")}})}`\''
+    lines[0]["message"]["content"][0]["input"]["command"] = nested
+    session.write_text(json.dumps(lines[0]) + "\n", encoding="utf-8")
+    assert [h["command"] for h in mod.parse_bypasses_claude(session)] == [nested]
