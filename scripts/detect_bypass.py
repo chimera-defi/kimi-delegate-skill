@@ -602,7 +602,16 @@ def _js_inert_spans(body: str) -> list[tuple[int, int]]:
         r"|//[^\n]*|/\*.*?\*/",
         re.DOTALL,
     )
-    return [m.span() for m in pattern.finditer(body)]
+    spans: list[tuple[int, int]] = []
+    for m in pattern.finditer(body):
+        start, end = m.span()
+        if m.group().startswith("`"):
+            # `${...}` runs as code: only the literal text around it is inert.
+            for hole in re.finditer(r"\$\{(?:[^{}]|\{[^{}]*\})*\}", m.group()):
+                spans.append((start, m.start() + hole.start()))
+                start = m.start() + hole.end()
+        spans.append((start, end))
+    return spans
 
 
 def unwrap_interpreter_exec(text: str) -> str:
