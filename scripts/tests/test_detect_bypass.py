@@ -849,3 +849,7 @@ def test_node_helper_names_inside_strings_and_comments_are_not_bypasses(
     lines[0]["message"]["content"][0]["input"]["command"] = run
     session.write_text(json.dumps(lines[0]) + "\n", encoding="utf-8")
     assert [h["command"] for h in mod.parse_bypasses_claude(session)] == [run]
+    url = 'node -e \'const re = /https?:\\/\\//; require("child_process").execSync("pi-kimi-subagent fix")\''
+    lines[0]["message"]["content"][0]["input"]["command"] = url
+    session.write_text(json.dumps(lines[0]) + "\n", encoding="utf-8")
+    assert [h["command"] for h in mod.parse_bypasses_claude(session)] == [url]

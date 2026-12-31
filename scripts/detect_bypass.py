@@ -599,7 +599,9 @@ def _js_inert_spans(body: str) -> list[tuple[int, int]]:
     """Spans of JavaScript string literals and comments in a `node -e` body."""
     pattern = re.compile(
         r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|`(?:\\.|[^`\\])*`'
-        r"|//[^\n]*|/\*.*?\*/",
+        r"|//[^\n]*|/\*.*?\*/"
+        # regex literals, so that the slashes in `/https?:\/\//` open no comment
+        r"|(?:^|[=(,:\[!&|?{};])[ \t]*/(?![/*])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n\[])+/",
         re.DOTALL,
     )
     spans: list[tuple[int, int]] = []
