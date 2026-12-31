@@ -778,3 +778,38 @@ def test_python_exec_after_prefix_and_chain_is_detected(tmp_path: Path) -> None:
     )
     hits = mod.parse_bypasses_claude(session)
     assert [h["command"] for h in hits] == commands
+
+
+def test_escaped_quotes_concatenation_and_node_exec_helpers_are_detected(
+    tmp_path: Path,
+) -> None:
+    root = Path(__file__).resolve().parents[2]
+    mod = load_module(root / "scripts" / "detect_bypass.py")
+    session = tmp_path / "session.jsonl"
+    commands = [
+        'python3 -c "import os; os.system(\\"pi-kimi-subagent fix\\")"',
+        "python3 -c \"import os; os.system('pi-kimi-' + 'subagent fix')\"",
+        "node -e \"require('child_process').execFileSync('pi-kimi-subagent',['fix'])\"",
+        "node --eval \"require('child_process').execSync('pi-kimi-subagent fix')\"",
+        "time pi-kimi-subagent fix",
+        "! pi-kimi-subagent fix",
+        'pi --provider "kimi-coding" --print hi',
+        "pi --provider='kimi-coding' --print hi",
+    ]
+    benign = "python3 -c \"print('pi-kimi-' + 'subagent')\""
+    lines = [
+        {
+            "timestamp": "2026-05-08T10:00:00Z",
+            "message": {
+                "content": [
+                    {"type": "tool_use", "name": "Bash", "input": {"command": cmd}}
+                ]
+            },
+        }
+        for cmd in commands + [benign]
+    ]
+    session.write_text(
+        "\n".join(json.dumps(line) for line in lines) + "\n", encoding="utf-8"
+    )
+    hits = mod.parse_bypasses_claude(session)
+    assert [h["command"] for h in hits] == commands
