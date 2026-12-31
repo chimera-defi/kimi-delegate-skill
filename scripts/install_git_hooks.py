@@ -170,8 +170,11 @@ def symlinked_path_component(path: Path, repo_path: Path) -> Path | None:
     """
     absolute = Path(os.path.abspath(path))
     repo = Path(os.path.abspath(repo_path))
+    inside_repo = absolute == repo or repo in absolute.parents
     for component in list(reversed(absolute.parents)) + [absolute]:
-        if component != repo and component not in repo.parents and component.is_symlink():
+        if inside_repo and (component == repo or component in repo.parents):
+            continue
+        if component.is_symlink():
             return component
     return None
 
