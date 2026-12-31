@@ -4,6 +4,8 @@
 
 Route Kimi subagent tasks through structured envelopes with auto-scaling timeouts, Codex fallback, telemetry, and bypass detection.
 
+Write-up: [What happened when we gave our AI agents a job queue](https://chimericlabs.xyz/research/agent-swarm-map/)
+
 ## Why This Matters
 
 Direct `pi --provider kimi-coding` calls bypass telemetry, fallback routing, and timeout scaling. Kimi times out on large repos, auth expiry kills subagents silently, and you lose visibility into agent behavior. This skill fixes all of that with one command.
