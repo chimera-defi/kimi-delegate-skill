@@ -593,6 +593,8 @@ class TestNudgeReportWithIncidents:
         "sudo pi --provider kimi-coding --help",
         "FOO=1 pi-kimi-subagent --help",
         "pi --provider=kimi-coding --help",
+        'pi --provider="kimi-coding" --help',
+        "pi --provider='kimi-coding' --help",
     ],
 )
 def test_chained_help_probe_with_prefix_is_not_a_bypass(probe: str) -> None:
@@ -602,6 +604,8 @@ def test_chained_help_probe_with_prefix_is_not_a_bypass(probe: str) -> None:
 def test_standalone_help_probe_with_prefix_is_not_a_bypass() -> None:
     assert is_false_positive_command("sudo pi --provider kimi-coding --help")
     assert is_false_positive_command("FOO=1 pi-kimi-subagent --help")
+    assert is_false_positive_command('time pi --provider "kimi-coding" --help')
+    assert is_false_positive_command("! pi --provider='kimi-coding' --help")
 
 
 def test_substitution_in_double_quotes_with_apostrophe_detected(tmp_path: Path) -> None:
