@@ -5,6 +5,8 @@ import importlib.util
 import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 from unittest import mock
 
 
@@ -307,3 +309,29 @@ def test_hooks_cli_rejects_output_symlinked_parent(tmp_path: Path) -> None:
 
     assert proc.returncode != 0
     assert not (real / "report.json").exists()
+
+
+def test_install_hook_accepts_repo_under_symlinked_prefix(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+    mod = load_module(
+        Path(__file__).resolve().parents[2] / "scripts" / "install_git_hooks.py"
+    )
+    real = tmp_path / "real"
+    (real / "repo").mkdir(parents=True)
+    subprocess.run(
+        ["git", "-C", str(real / "repo"), "init"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    link = tmp_path / "link"
+    link.symlink_to(real, target_is_directory=True)
+    skill_root = tmp_path / "skill-root"
+    skill_root.mkdir()
+
+    result = mod.install_hook(link / "repo", skill_root, dry_run=False)
+
+    assert result["action"] != "skipped", result
+    assert (real / "repo" / ".git" / "hooks" / "pre-commit").is_file()

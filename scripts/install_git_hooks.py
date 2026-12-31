@@ -162,11 +162,16 @@ def _strip_gate(content: str) -> str:
     return "\n".join(lines[:start] + lines[end + 1 :]).strip("\n")
 
 
-def symlinked_path_component(path: Path) -> Path | None:
-    """Return a symlinked component in path without resolving the path."""
+def symlinked_path_component(path: Path, repo_path: Path) -> Path | None:
+    """Return a symlinked component in path without resolving the path.
+
+    The repo root and the directories above it are the host's layout
+    (macOS /tmp, a symlinked home), so links there are not reported.
+    """
     absolute = Path(os.path.abspath(path))
+    repo = Path(os.path.abspath(repo_path))
     for component in list(reversed(absolute.parents)) + [absolute]:
-        if component.is_symlink():
+        if component != repo and component not in repo.parents and component.is_symlink():
             return component
     return None
 
@@ -197,7 +202,7 @@ def resolve_hooks_dir(repo_path: Path) -> Path | None:
         path = repo_path / path
     path = Path(os.path.abspath(path))
     # Refuse symlinked hooks paths before resolve() hides the symlink.
-    if symlinked_path_component(path) is not None:
+    if symlinked_path_component(path, repo_path) is not None:
         return path
     return path.resolve()
 
@@ -207,7 +212,7 @@ def install_hook(repo_path: Path, skill_root: Path, dry_run: bool = False) -> di
     hooks_dir = resolve_hooks_dir(repo_path)
     if hooks_dir is None:
         return {"repo": str(repo_path), "status": "no_git", "action": "skipped"}
-    if symlinked_path_component(hooks_dir) is not None:
+    if symlinked_path_component(hooks_dir, repo_path) is not None:
         return {
             "repo": str(repo_path),
             "status": "unsafe_symlink_hooks_dir",
