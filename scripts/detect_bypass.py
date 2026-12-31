@@ -59,20 +59,21 @@ _WRAP_START = (
     r"|xargs(?>\s+(?:sudo|env|nice|nohup|setsid|stdbuf|ionice|xargs|timeout|taskset)\b|\s+-[^\s;&|()]+|\s+[A-Z_][A-Z0-9_]*=[^\s;&|()]+){0,4}\s+"
     r"|" + _TIMEOUT_PREFIX + r"|" + _TASKSET_PREFIX
     + r"|(?:eval|exec(?:\s+-[A-Za-z]+(?:\s+[^\s;&|()]+)?)*|command(?:\s+(?!-v\b|-V\b)-[A-Za-z]+(?:\s+[^\s;&|()]+)?)*)\s+"
+    + r"|(?:time|!)\s+"
     + r"|[A-Z_]+=\S+\s+)*"
 )
 _KIMI_NAME = r"pi-kimi-subagent\b"
 _SUBSHELL_START = r"(?:\$\(|\`|(?:\A|(?<=\s))\()(?:\s*(?:" + _WRAP_START + r"))?"
 KIMI_SEG_RE = re.compile(
     r"\A(?:" + _WRAP_START + r")" + _KIMI_NAME
-    + r"|\A(?:" + _WRAP_START + r")pi\s+--provider(?:=|\s+)kimi-coding\b"
+    + r"|\A(?:" + _WRAP_START + r")pi\s+--provider(?:=|\s+)[\x22\x27]?kimi-coding\b"
     + r"|" + _SUBSHELL_START + _KIMI_NAME
-    + r"|" + _SUBSHELL_START + r"pi\s+--provider(?:=|\s+)kimi-coding\b",
+    + r"|" + _SUBSHELL_START + r"pi\s+--provider(?:=|\s+)[\x22\x27]?kimi-coding\b",
     re.IGNORECASE,
 )
 KIMI_SUBAGENT_RE = re.compile(
     r"(?:^(?:[A-Z_]+=\S+\s+)*|(?:&&|\|\||;|\|)\s+|\bsudo\s+)pi-kimi-subagent\b"
-    r"|(?:^(?:[A-Z_]+=\S+\s+)*|(?:&&|\|\||;|\|)\s+|\bsudo\s+)pi\s+--provider(?:=|\s+)kimi-coding\b",
+    r"|(?:^(?:[A-Z_]+=\S+\s+)*|(?:&&|\|\||;|\|)\s+|\bsudo\s+)pi\s+--provider(?:=|\s+)[\x22\x27]?kimi-coding\b",
     re.IGNORECASE,
 )
 
@@ -338,6 +339,7 @@ def _is_help_probe(seg: str) -> bool:
         m = re.match(
             r"(?:sudo(?:\s+-\S+(?:\s+(?!pi-kimi-subagent\b|pi\b)\S+)?)*\s+"
             r"|(?:eval|exec(?:\s+-[A-Za-z]+)*|command(?:\s+-[A-Za-z]+)*)\s+"
+            r"|(?:time|!)\s+"
             r"|(?:env|nice|nohup|setsid|stdbuf|ionice|xargs)(?:\s+(?!pi-kimi-subagent\b|pi\b)\S+){0,3}\s+"
             r"|timeout(?:\s+(?:-\S+(?:\s+(?!pi-kimi-subagent\b|pi\b)\S+)?|[0-9][0-9.]*[sm]?))*\s+"
             r"|taskset(?:\s+(?:-\S+(?:\s+(?!pi-kimi-subagent\b|pi\b)\S+)?|(?!pi-kimi-subagent\b|pi\b)[^\s;&|()]+))*\s+"
@@ -483,9 +485,11 @@ def _python_string_spans(body: str) -> list[tuple[int, int]]:
 _CMD_WRAP_PREFIX = (
     r"(?:(?:sudo|env|exec|eval|timeout|nice|nohup|setsid|stdbuf|ionice|taskset|xargs)\s+"
     r"(?:-[^\s;&|()]+(?:\s+[^\s;&|()]+)?|[0-9][0-9.]*[sm]?(?:\s+[0-9][0-9.]*[sm]?)?)*\s*"
-    r"|command(?:\s+(?!-v\b|-V\b)-[A-Za-z]+)*(?!\s+-[vV]\b)\s+)*"
+    r"|command(?:\s+(?!-v\b|-V\b)-[A-Za-z]+)*(?!\s+-[vV]\b)\s+"
+    r"|(?:time|!)\s+)*"
     r"(?:[A-Z_]+=\S+\s+)*"
 )
+_SHELL_ARG = r'"(?:\\.|[^"\\])*"|\'[^\']*\''
 
 
 def unwrap_python_exec(text: str) -> str:
@@ -501,7 +505,7 @@ def unwrap_python_exec(text: str) -> str:
     pattern = re.compile(
         r"(?P<prefix>^|&&\s*|\|\|\s*|;\s*|\|\s*|\n\s*)"
         + _CMD_WRAP_PREFIX
-        + r"python3?\s+(?:-[A-Za-z]+\s+)*-c\s+(\"[^\"]*\"|'[^']*'|[^\s;&|()]+)"
+        + r"python3?\s+(?:-[A-Za-z]+\s+)*-c\s+(" + _SHELL_ARG + r"|[^\s;&|()]+)"
     )
     for m in pattern.finditer(text):
         if m.start() < pos:
@@ -530,6 +534,15 @@ def unwrap_python_exec(text: str) -> str:
                 strings = re.findall(r"(['\"])(.*?)\1", tail.split("]", 1)[0], re.DOTALL)
                 lit = " ".join([lit] + [s for _, s in strings])
                 quotes += [q for q, _ in strings]
+            else:
+                rest = tail
+                while True:
+                    cm = re.match(r"\s*(?:\+\s*)?(['\"])(.*?)\1", rest, re.DOTALL)
+                    if not cm:
+                        break
+                    lit += cm.group(2)
+                    quotes.append(cm.group(1))
+                    rest = rest[cm.end() :]
             if re.search(r"pi-kimi-subagent|pi\s+--provider|--provider\s+kimi-coding", lit):
                 if '"' in quotes:
                     lit = re.sub(r'\\(["\\])', r"\1", lit)
@@ -550,7 +563,7 @@ def unwrap_python_exec(text: str) -> str:
 def unwrap_herestring(text: str) -> str:
     """Feed herestring scripts of shell interpreters back as command text."""
     m = re.search(
-        r"(?:bash|sh|zsh|dash|ksh)\s+<<<\s*(\"[^\"]*\"|'[^']*')",
+        r"(?:bash|sh|zsh|dash|ksh)\s+<<<\s*(" + _SHELL_ARG + r")",
         text,
     )
     if not m:
@@ -589,7 +602,7 @@ def unwrap_interpreter_exec(text: str) -> str:
     pattern = re.compile(
         r"(?P<prefix>^|&&\s*|\|\|\s*|;\s*|\|\s*|\n\s*)"
         + _CMD_WRAP_PREFIX
-        + r"(perl|ruby|node)\s+(?:-[A-Za-z]+\s+)*-e\s+(\"[^\"]*\"|'[^']*'|[^\s;&|()]+)"
+        + r"(perl|ruby|node)\s+(?:-[A-Za-z]+\s+)*(?:-e|--eval)\s+(" + _SHELL_ARG + r"|[^\s;&|()]+)"
     )
     for m in pattern.finditer(text):
         if m.start() < pos:
@@ -612,7 +625,7 @@ def unwrap_interpreter_exec(text: str) -> str:
             for bm in re.finditer(r"`([^`]*)`", body):
                 keep(bm.group(1))
         if lang == "node":
-            helper_re = r"(?:execSync|execFile|spawn|exec|fork|system)\s*\(\s*([\"'])(.*?)\1"
+            helper_re = r"(?:execFileSync|execSync|execFile|spawnSync|spawn|exec|fork|system)\s*\(\s*([\"'])(.*?)\1"
         elif lang == "ruby":
             helper_re = r"(?:system|exec|qx|open|spawn|`)\s*\(?\s*([\"'])(.*?)\1"
         else:
