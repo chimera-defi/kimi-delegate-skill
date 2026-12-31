@@ -522,7 +522,7 @@ def unwrap_python_exec(text: str) -> str:
         lits: list[str] = []
         for lm in re.finditer(
             r"(?:os\.system|os\.popen|popen|subprocess\.(?:run|call|check_output|check_call|Popen)"
-            r"|os\.exec\w*|eval|exec|commands\.getoutput|\.system)\s*\(\s*(\[)?\s*(['\"])(.*?)\2",
+            r"|os\.exec\w*|eval|exec|commands\.getoutput|\.system)\s*\(\s*(\[)?\s*(?:[rRbBuUfF]{1,2})?(['\"])(.*?)\2",
             body,
             re.DOTALL,
         ):
@@ -643,7 +643,7 @@ def unwrap_interpreter_exec(text: str) -> str:
             for bm in re.finditer(r"`([^`]*)`", body):
                 keep(bm.group(1))
         if lang == "node":
-            helper_re = r"(?:execFileSync|execSync|execFile|spawnSync|spawn|exec|fork|system)\s*\(\s*([\"'])(.*?)\1"
+            helper_re = r"(?:execFileSync|execSync|execFile|spawnSync|spawn|exec|fork|system)\s*\(\s*([\"'`])(.*?)\1"
         elif lang == "ruby":
             helper_re = r"(?:system|exec|qx|open|spawn|`)\s*\(?\s*([\"'])(.*?)\1"
         else:
