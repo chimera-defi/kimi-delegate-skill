@@ -601,7 +601,7 @@ def _js_inert_spans(body: str) -> list[tuple[int, int]]:
         r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|`(?:\\.|[^`\\])*`'
         r"|//[^\n]*|/\*.*?\*/"
         # regex literals, so that the slashes in `/https?:\/\//` open no comment
-        r"|(?:^|[=(,:\[!&|?{};])[ \t]*/(?![/*])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n\[])+/",
+        r"|(?:^|[=(,:\[!&|?{};]|\b(?:return|typeof|case))[ \t]*/(?![/*])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n\[])+/",
         re.DOTALL,
     )
     spans: list[tuple[int, int]] = []
