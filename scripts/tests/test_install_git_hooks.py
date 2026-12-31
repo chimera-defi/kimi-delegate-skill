@@ -335,3 +335,39 @@ def test_install_hook_accepts_repo_under_symlinked_prefix(
 
     assert result["action"] != "skipped", result
     assert (real / "repo" / ".git" / "hooks" / "pre-commit").is_file()
+
+
+def test_install_hook_rejects_hooks_path_through_symlinked_repo_prefix(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+    mod = load_module(
+        Path(__file__).resolve().parents[2] / "scripts" / "install_git_hooks.py"
+    )
+    real = tmp_path / "real"
+    (real / "repo").mkdir(parents=True)
+    subprocess.run(
+        ["git", "-C", str(real / "repo"), "init"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    link = tmp_path / "link"
+    link.symlink_to(real, target_is_directory=True)
+    subprocess.run(
+        [
+            "git", "-C", str(link / "repo"), "config",
+            "core.hooksPath", str(link / "shared-hooks"),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    skill_root = tmp_path / "skill-root"
+    skill_root.mkdir()
+
+    result = mod.install_hook(link / "repo", skill_root, dry_run=False)
+
+    assert result["status"] == "unsafe_symlink_hooks_dir"
+    assert result["action"] == "skipped"
+    assert not (real / "shared-hooks" / "pre-commit").exists()
