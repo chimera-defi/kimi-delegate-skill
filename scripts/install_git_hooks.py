@@ -70,17 +70,65 @@ exit 0
 _GATE_RESTORE = ["set +e", "set +u", "set +o pipefail"]
 
 
-def _gate_intact(content: str, skill_root: str) -> bool:
-    """True when content starts with the exact gate for this skill root."""
-    expected = hook_script(skill_root)
-    if content.startswith(expected):
+def _gate_leads(content: str) -> bool:
+    """True when the bypass gate is the first block of the hook."""
+    lines = content.split("\n")
+    try:
+        marker_idx = next(
+            i for i, line in enumerate(lines) if line.strip() == HOOK_MARKER
+        )
+    except StopIteration:
+        return False
+    for i, line in enumerate(lines[:marker_idx]):
+        if i == 0 and line.strip() == "#!/usr/bin/env bash":
+            continue
+        if line.strip():
+            return False
+    return True
+
+
+def _gate_is_ours(existing: str, skill_root: Path) -> bool:
+    """True when the leading gate block is the installer's own working gate."""
+    if HOOK_MARKER not in existing or not _gate_leads(existing):
+        return False
+    gate = hook_script(str(skill_root)).rstrip("\n")
+    if existing.startswith(gate):
         return True
-    lines = expected.rstrip("\n").split("\n")
+    lines = gate.split("\n")
     if lines and lines[-1] == "exit 0":
         lines = lines[:-1]
-    gate = "\n".join(lines)
-    prefix = gate + "\n\n" + "\n".join(_GATE_RESTORE)
-    return content.startswith(prefix)
+    combined = "\n".join(lines) + "\n\nset +e\nset +u\nset +o pipefail\n\n"
+    return existing.startswith(combined)
+
+
+def _drop_stale_gate(content: str) -> str:
+    """Remove a gate-shaped marker block _strip_gate could not recognize."""
+    lines = content.split("\n")
+    try:
+        marker_idx = next(
+            i for i, line in enumerate(lines) if line.strip() == HOOK_MARKER
+        )
+    except StopIteration:
+        return content
+    if marker_idx != 0 and lines[marker_idx - 1].strip() != "#!/usr/bin/env bash":
+        return content
+    start = marker_idx
+    if marker_idx > 0 and lines[marker_idx - 1].strip() == "#!/usr/bin/env bash":
+        start -= 1
+    end = None
+    for i in range(marker_idx, len(lines)):
+        if lines[i : i + len(_GATE_RESTORE)] == _GATE_RESTORE:
+            end = i + len(_GATE_RESTORE) - 1
+            break
+        if i > marker_idx and lines[i].startswith("#!"):
+            end = i - 1
+            break
+        if lines[i] == "exit 0":
+            end = i
+            break
+    if end is None:
+        return content
+    return "\n".join(lines[:start] + lines[end + 1 :]).strip("\n")
 
 
 def _strip_gate(content: str) -> str:
@@ -99,6 +147,9 @@ def _strip_gate(content: str) -> str:
     for i in range(marker_idx, len(lines)):
         if lines[i : i + len(_GATE_RESTORE)] == _GATE_RESTORE:
             end = i + len(_GATE_RESTORE) - 1
+            break
+        if i > marker_idx and lines[i].startswith("#!"):
+            end = i - 1
             break
         if lines[i] == "exit 0":
             end = i
@@ -186,7 +237,7 @@ def install_hook(repo_path: Path, skill_root: Path, dry_run: bool = False) -> di
             "hook_path": str(hook_path),
         }
 
-    if _gate_intact(existing, str(skill_root)):
+    if _gate_is_ours(existing, skill_root):
         return {
             "repo": str(repo_path),
             "status": "already_installed",
@@ -207,6 +258,8 @@ def install_hook(repo_path: Path, skill_root: Path, dry_run: bool = False) -> di
     new_hook = hook_script(str(skill_root))
     if existing and HOOK_MARKER in existing:
         existing = _strip_gate(existing)
+    if existing and HOOK_MARKER in existing:
+        existing = _drop_stale_gate(existing)
     if existing:
         # Run the gate before any pre-existing hook content so an early
         # `exit 0` there cannot skip it; drop the gate's own exit 0 so the
