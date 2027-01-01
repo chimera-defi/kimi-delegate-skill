@@ -800,7 +800,7 @@ def unwrap_herestring(text: str) -> str:
 
 def unwrap_env_script(text: str) -> str:
     """Feed an `env -S/--split-string` script back as command text."""
-    m = re.search(
+    pattern = re.compile(
         r"(?:[^\s;&|()\"']*/)?env(?:\s+[^\s;&|()\"']+)*\s+"
         r"(?:"
         r"--split-string(?:=(?P<l_att>" + _SHELL_ARG + r"|[^\s;&|()]+)"
@@ -809,26 +809,34 @@ def unwrap_env_script(text: str) -> str:
         r"(?P<s_att>" + _SHELL_ARG + r"|[^\s;&|()=][^\s;&|()]*)"
         r"|\s+(?P<s_sep>" + _SHELL_ARG + r"|[^\s;&|()]+))"
         r")",
-        text,
     )
-    if not m:
-        return text
     spans = _quoted_spans(text)
-    if any(a <= m.start() < b for a, b in spans):
+    pieces: list[str] = []
+    pos = 0
+    changed = False
+    for m in pattern.finditer(text):
+        if any(a <= m.start() < b for a, b in spans):
+            continue
+        arg = (
+            m.group("l_att")
+            or m.group("l_sep")
+            or m.group("s_att")
+            or m.group("s_sep")
+        )
+        if arg[:1] in ("'", '"'):
+            inner = arg[1:-1]
+            if arg[0] == '"':
+                inner = re.sub(r'\\(["\\])', r"\1", inner)
+        else:
+            inner = arg
+        pieces.append(text[pos : m.start()])
+        pieces.append(inner)
+        pos = m.end()
+        changed = True
+    if not changed:
         return text
-    arg = (
-        m.group("l_att")
-        or m.group("l_sep")
-        or m.group("s_att")
-        or m.group("s_sep")
-    )
-    if arg[:1] in ("'", '"'):
-        inner = arg[1:-1]
-        if arg[0] == '"':
-            inner = re.sub(r'\\(["\\])', r"\1", inner)
-    else:
-        inner = arg
-    return text[: m.start()] + inner + text[m.end() :]
+    pieces.append(text[pos:])
+    return "".join(pieces)
 
 
 def unwrap_procsub(text: str) -> str:
