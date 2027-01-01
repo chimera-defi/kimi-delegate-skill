@@ -918,3 +918,35 @@ def test_interpreter_exec_with_prefixed_or_template_literals_is_detected(
     )
     hits = mod.parse_bypasses_claude(session)
     assert [h["command"] for h in hits] == commands
+
+
+def test_absolute_path_kimi_invocations_are_detected(tmp_path: Path) -> None:
+    root = Path(__file__).resolve().parents[2]
+    mod = load_module(root / "scripts" / "detect_bypass.py")
+    session = tmp_path / "session.jsonl"
+    commands = [
+        "/usr/local/bin/pi-kimi-subagent fix",
+        "/usr/bin/env pi-kimi-subagent fix",
+        "/usr/bin/pi --provider kimi-coding fix",
+        "/usr/bin/env -i /opt/bin/pi-kimi-subagent fix",
+    ]
+    benign = [
+        "cat /usr/bin/pi-kimi-subagent",
+        "/usr/bin/pi-kimi-subagent --help",
+        "/usr/bin/env pi-kimi-subagent --help",
+    ]
+    lines = [
+        {
+            "timestamp": "2026-05-08T10:00:00Z",
+            "message": {
+                "content": [
+                    {"type": "tool_use", "name": "Bash", "input": {"command": cmd}}
+                ]
+            },
+        }
+        for cmd in commands + benign
+    ]
+    session.write_text(
+        "\n".join(json.dumps(line) for line in lines) + "\n", encoding="utf-8"
+    )
+    assert [h["command"] for h in mod.parse_bypasses_claude(session)] == commands
