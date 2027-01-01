@@ -955,6 +955,22 @@ def test_interpreter_exec_with_prefixed_or_template_literals_is_detected(
     assert [h["command"] for h in hits] == commands
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        "{ pi-kimi-subagent --task x; }",
+        "if true; then pi-kimi-subagent --task x; fi",
+        "for i in 1; do pi-kimi-subagent --task x; done",
+        "if false; then :; else pi-kimi-subagent --task x; fi",
+    ],
+)
+def test_kimi_after_shell_compound_keyword_is_detected(command: str) -> None:
+    root = Path(__file__).resolve().parents[2]
+    mod = load_module(root / "scripts" / "detect_bypass.py")
+    assert mod.kimi_invocation(command)
+    assert not mod.is_false_positive_command(command)
+
+
 def test_absolute_path_kimi_invocations_are_detected(tmp_path: Path) -> None:
     root = Path(__file__).resolve().parents[2]
     mod = load_module(root / "scripts" / "detect_bypass.py")

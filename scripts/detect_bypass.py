@@ -60,7 +60,7 @@ _WRAP_START = (
     r"|(?:[^\s;&|()\"']*/)?xargs(?>\s+(?:[^\s;&|()\"']*/)?(?:sudo|env|nice|nohup|setsid|stdbuf|ionice|xargs|timeout|taskset)\b|\s+-[^\s;&|()]+|\s+[A-Z_][A-Z0-9_]*=[^\s;&|()]+){0,4}\s+"
     r"|" + _TIMEOUT_PREFIX + r"|" + _TASKSET_PREFIX
     + r"|(?:eval|exec(?:\s+-[A-Za-z]+(?:\s+[^\s;&|()]+)?)*|command(?:\s+(?!-v\b|-V\b)-[A-Za-z]+(?:\s+[^\s;&|()]+)?)*)\s+"
-    + r"|(?:time|!)\s+"
+    + r"|(?:time|!|then|do|else|elif|if|while|until|\{)\s+"
     + r"|[A-Z_]+=\S+\s+)*"
 )
 _KIMI_NAME = _BIN + r"pi-kimi-subagent\b"
