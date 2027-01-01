@@ -58,10 +58,20 @@ def test_recursion_depth_guard_bypasses_kd_when_depth_exceeded(tmp_path: Path) -
         "PI_REAL_BINARY": str(real_pi),
         "PI_KIMI_SUBAGENT_REAL_BINARY": "/bin/echo",
         "KIMI_DELEGATE_DEPTH": "2",
+        "KIMI_DELEGATE_ACTIVE": "1",
     }
+    skill = Path(__file__).resolve().parents[2]
+    launcher = str(skill / "scripts" / "delegate.py")
 
     proc = subprocess.run(
-        [str(pi), "--provider", "kimi-coding", "--model", "k2p6", "--print", "task"],
+        [
+            "bash",
+            "-c",
+            'true "$1"; "$2" --provider kimi-coding --model k2p6 --print task; true',
+            "bash",
+            launcher,
+            str(pi),
+        ],
         capture_output=True,
         text=True,
         env=env,
@@ -163,9 +173,15 @@ def test_subagent_recursion_guard_uses_real_subagent_binary(tmp_path: Path) -> N
         "PI_REAL_BINARY": str(real_pi),
         "PI_KIMI_SUBAGENT_REAL_BINARY": str(real_subagent),
     }
+    skill = Path(__file__).resolve().parents[2]
+    launcher = str(skill / "scripts" / "delegate.py")
 
     proc = subprocess.run(
-        [str(subagent), "ping"], capture_output=True, text=True, env=env, check=False
+        ["bash", "-c", 'true "$1"; "$2" ping; true', "bash", launcher, str(subagent)],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
     )
 
     assert proc.returncode == 0
