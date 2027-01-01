@@ -1074,3 +1074,30 @@ def test_env_option_with_argument_does_not_hide_kimi(tmp_path: Path) -> None:
         "\n".join(json.dumps(line) for line in lines) + "\n", encoding="utf-8"
     )
     assert [h["command"] for h in mod.parse_bypasses_claude(session)] == commands
+
+
+def test_machine_protocol_does_not_hide_raw_call_behind_help_probe_chain(
+    tmp_path: Path,
+) -> None:
+    root = Path(__file__).resolve().parents[2]
+    mod = load_module(root / "scripts" / "detect_bypass.py")
+    session = tmp_path / "session.jsonl"
+    commands = [
+        "pi --provider kimi-coding --mode json --session abc \"task $(bash -c 'pi-kimi-subagent --help; pi-kimi-subagent fix')\"",
+        "pi --provider kimi-coding --mode json --session abc \"task $(pi-kimi-subagent --help; pi-kimi-subagent fix)\"",
+    ]
+    lines = [
+        {
+            "timestamp": "2026-05-08T10:00:00Z",
+            "message": {
+                "content": [
+                    {"type": "tool_use", "name": "Bash", "input": {"command": cmd}}
+                ]
+            },
+        }
+        for cmd in commands
+    ]
+    session.write_text(
+        "\n".join(json.dumps(line) for line in lines) + "\n", encoding="utf-8"
+    )
+    assert [h["command"] for h in mod.parse_bypasses_claude(session)] == commands

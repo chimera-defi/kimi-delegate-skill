@@ -1015,9 +1015,19 @@ def _help_probe_without_raw(seg: str) -> bool:
     if not (_is_help_probe(seg) or _is_help_probe(flat)):
         return False
     for candidate in (seg, flat):
-        for inner in _exec_containers(candidate):
-            if kimi_invocation(inner) and not _help_probe_without_raw(inner):
+        text = _normalize_chain_operators(candidate)
+        for part in _split_chain_outside_quotes(text):
+            part = part.lstrip()
+            if not part or not kimi_invocation(part):
+                continue
+            part_flat = unwrap_shell_c(part)
+            if part_flat != part and _help_probe_without_raw(part_flat):
+                continue
+            if not (_is_help_probe(part) or _is_help_probe(part_flat)):
                 return False
+            for inner in _exec_containers(part):
+                if kimi_invocation(inner) and not _help_probe_without_raw(inner):
+                    return False
     return True
 
 
@@ -1033,8 +1043,7 @@ def _machine_protocol_command(command: str) -> bool:
             for inner in _exec_containers(seg):
                 if (
                     kimi_invocation(inner)
-                    and not _is_help_probe(inner)
-                    and not _is_help_probe(unwrap_shell_c(inner))
+                    and not _help_probe_without_raw(inner)
                     and not _machine_protocol_command(inner)
                 ):
                     return False
