@@ -817,8 +817,8 @@ def unwrap_env_script(text: str) -> str:
     spans = _quoted_spans(text)
     if any(a <= m.start() < b for a, b in spans):
         return text
-    arg = next(
-        m.group(name)
+    name, arg = next(
+        (name, m.group(name))
         for name in ("l_att", "l_sep", "s_eq", "s_att", "s_sep")
         if m.group(name) is not None
     )
@@ -828,6 +828,9 @@ def unwrap_env_script(text: str) -> str:
             inner = re.sub(r'\\(["\\])', r"\1", inner)
     else:
         inner = arg
+    if name == "s_eq":
+        # Short `-S=x`: env keeps the "=", so the first word is an assignment.
+        inner = " ".join(inner.split()[1:])
     pre = m.group("pre")
     return text[: m.start("pre")] + pre + " " + inner + text[m.end() :]
 
