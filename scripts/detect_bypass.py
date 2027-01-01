@@ -42,8 +42,11 @@ DELEGATE_CMD_RE = re.compile(
 # Exec-wrapper prefixes only count at the start of a command segment; `$(...)`,
 # backticks and a leading subshell run the command wherever they appear.
 _BIN = r"(?:[^\s;&|()\"']*/)?"
+_BAL = r"[^()]"
+for _ in range(30):
+    _BAL = r"(?:[^()]|\(%s\))*" % _BAL
 _SH_WORD_PIECE = (
-    r"(?:\$\([^()]*\)|`[^`]*`|\\.|'[^']*'|\"(?:\\.|[^\"\\])*\"|[^\s;&|()\\'\"])"
+    r"(?:\$\(%s\)|`[^`]*`|\\.|'[^']*'|\"(?:\\.|[^\"\\])*\"|[^\s;&|()\\'\"])" % _BAL
 )
 _ASSIGNMENT = r"[A-Za-z_][A-Za-z0-9_]*=(?:" + _SH_WORD_PIECE + r")*"
 _SUDO_PREFIX = (
