@@ -63,7 +63,7 @@ _TASKSET_PREFIX = (
 )
 _WRAP_START = (
     r"(?:" + _SUDO_PREFIX +     r"|(?:[^\s;&|()\"']*/)?env"
-    r"(?>\s+(?:-[uCPS]\s+[^\s;&|()]+|-[^\s;&|()]+|" + _ASSIGNMENT + r")){0,4}\s+"
+    r"(?>\s+(?:-[uCPS]\s+[^\s;&|()]+|-[A-Za-z]*[uCPS]\s+[^\s;&|()]+|--(?:unset|chdir|split-string|block-signal|default-signal|ignore-signal)(?:=[^\s;&|()]+|\s+(?!(?:[^\s;&|()\"']*/)?(?:pi-kimi-subagent|pi)\b)[^\s;&|()]+)?|-[^\s;&|()]+|" + _ASSIGNMENT + r")){0,4}\s+"
     r"|(?:[^\s;&|()\"']*/)?(?:nice|nohup|setsid|stdbuf|ionice)"
     r"(?>\s+(?:-[^\s;&|()]+|" + _ASSIGNMENT + r"|[0-9][0-9.]*[sm]?)){0,4}\s+"
     r"|(?:[^\s;&|()\"']*/)?xargs(?>\s+(?:[^\s;&|()\"']*/)?(?:sudo|env|nice|nohup|setsid|stdbuf|ionice|xargs|timeout|taskset)\b|\s+-[^\s;&|()]+|\s+" + _ASSIGNMENT + r"){0,4}\s+"
@@ -555,7 +555,7 @@ def _is_help_probe(seg: str) -> bool:
             if provider and help_seen:
                 return True
     s = seg
-    not_bin = r"(?!(?:[^\s;&|()\"']*/)?(?:pi-kimi-subagent\b|pi\b))"
+    not_bin = r"(?!(?:[^\s;&|()\"']*/)?[\"']?(?:pi-kimi-subagent\b|pi\b))"
     while True:
         m = re.match(
             r"(?:" + _BIN + r"sudo(?:\s+-\S+(?:\s+" + not_bin + r"\S+)?)*\s+"
@@ -574,8 +574,8 @@ def _is_help_probe(seg: str) -> bool:
     s = re.sub(r"--provider\s+([\"'])kimi-coding\1", "--provider kimi-coding", s, count=1)
     return bool(
         re.match(
-            _BIN + r"pi-kimi-subagent --help(?![A-Za-z0-9-])|"
-            + _BIN + r"pi --provider kimi-coding --help(?![A-Za-z0-9-])",
+            r"[\"']?" + _BIN + r"pi-kimi-subagent --help(?![A-Za-z0-9-])|"
+            + r"[\"']?" + _BIN + r"pi --provider kimi-coding --help(?![A-Za-z0-9-])",
             s,
         )
     )
@@ -798,6 +798,28 @@ def unwrap_herestring(text: str) -> str:
     return text[: m.start()] + inner + text[m.end() :]
 
 
+def unwrap_env_script(text: str) -> str:
+    """Feed an `env -S/--split-string` script back as command text."""
+    m = re.search(
+        r"(?:[^\s;&|()\"']*/)?env(?:\s+[^\s;&|()\"']+)*\s+"
+        r"(?:-S|--split-string)(?:=?|\s+)(?P<arg>" + _SHELL_ARG + r"|[^\s;&|()]+)",
+        text,
+    )
+    if not m:
+        return text
+    spans = _quoted_spans(text)
+    if any(a <= m.start() < b for a, b in spans):
+        return text
+    arg = m.group("arg")
+    if arg[:1] in ("'", '"'):
+        inner = arg[1:-1]
+        if arg[0] == '"':
+            inner = re.sub(r'\\(["\\])', r"\1", inner)
+    else:
+        inner = arg
+    return text[: m.start()] + inner + text[m.end() :]
+
+
 def unwrap_procsub(text: str) -> str:
     """Lift literals generated inside `<(...)` fed to a shell interpreter."""
     m = re.search(
@@ -933,6 +955,7 @@ def kimi_invocation(text: str) -> bool:
         unwrapped = unwrap_interpreter_exec(
             unwrap_python_exec(unwrap_herestring(unwrap_procsub(unwrap_shell_c(unwrapped))))
         )
+        unwrapped = unwrap_env_script(unwrapped)
     t = _normalize_chain_operators(unwrapped)
     for inner in _find_exec_args(t):
         if kimi_invocation(inner):
