@@ -41,39 +41,41 @@ DELEGATE_CMD_RE = re.compile(
 # strings where it appears on its own line as a string literal.
 # Exec-wrapper prefixes only count at the start of a command segment; `$(...)`,
 # backticks and a leading subshell run the command wherever they appear.
+_BIN = r"(?:[^\s;&|()\"']*/)?"
 _SUDO_PREFIX = (
-    r"sudo(?>(?:\s+-u\s+[^\s;&|()]+|\s+--user(?:=[^\s;&|()]+|\s+[^\s;&|()]+)"
+    r"(?:[^\s;&|()\"']*/)?sudo(?>(?:\s+-u\s+[^\s;&|()]+|\s+--user(?:=[^\s;&|()]+|\s+[^\s;&|()]+)"
     r"|\s+(?:-[A-Za-z][A-Za-z0-9]*|--[A-Za-z][A-Za-z0-9-]*)"
     r"(?:[=][^\s;&|()]+|\s+(?!-)(?!pi-kimi-subagent\b)[^\s;&|()]+)?)*)\s+"
 )
 _TIMEOUT_PREFIX = (
-    r"timeout(?>(?:\s+-[^\s;&|()]+(?:\s+(?!pi-kimi-subagent\b)[^\s;&|()]+)?"
+    r"(?:[^\s;&|()\"']*/)?timeout(?>(?:\s+-[^\s;&|()]+(?:\s+(?!pi-kimi-subagent\b)[^\s;&|()]+)?"
     r"|\s+[0-9][0-9.]*[sm]?(?:\s+[0-9][0-9.]*[sm]?)?)*)\s+"
 )
 _TASKSET_PREFIX = (
-    r"taskset\s+(?:-[^\s;&|()]+\s+(?:[^\s;&|()]+\s+)?)*[0-9][0-9.,-]*\s+"
+    r"(?:[^\s;&|()\"']*/)?taskset\s+(?:-[^\s;&|()]+\s+(?:[^\s;&|()]+\s+)?)*[0-9][0-9.,-]*\s+"
 )
 _WRAP_START = (
-    r"(?:" + _SUDO_PREFIX +     r"|(?:env|nice|nohup|setsid|stdbuf|ionice)"
+    r"(?:" + _SUDO_PREFIX +     r"|(?:[^\s;&|()\"']*/)?(?:env|nice|nohup|setsid|stdbuf|ionice)"
     r"(?>\s+(?:-[^\s;&|()]+|[A-Z_][A-Z0-9_]*=[^\s;&|()]+|[0-9][0-9.]*[sm]?)){0,4}\s+"
-    r"|xargs(?>\s+(?:sudo|env|nice|nohup|setsid|stdbuf|ionice|xargs|timeout|taskset)\b|\s+-[^\s;&|()]+|\s+[A-Z_][A-Z0-9_]*=[^\s;&|()]+){0,4}\s+"
+    r"|(?:[^\s;&|()\"']*/)?xargs(?>\s+(?:[^\s;&|()\"']*/)?(?:sudo|env|nice|nohup|setsid|stdbuf|ionice|xargs|timeout|taskset)\b|\s+-[^\s;&|()]+|\s+[A-Z_][A-Z0-9_]*=[^\s;&|()]+){0,4}\s+"
     r"|" + _TIMEOUT_PREFIX + r"|" + _TASKSET_PREFIX
     + r"|(?:eval|exec(?:\s+-[A-Za-z]+(?:\s+[^\s;&|()]+)?)*|command(?:\s+(?!-v\b|-V\b)-[A-Za-z]+(?:\s+[^\s;&|()]+)?)*)\s+"
     + r"|(?:time|!)\s+"
     + r"|[A-Z_]+=\S+\s+)*"
 )
-_KIMI_NAME = r"pi-kimi-subagent\b"
+_KIMI_NAME = _BIN + r"pi-kimi-subagent\b"
+_PI_KIMI = _BIN + r"pi\s+--provider(?:=|\s+)[\x22\x27]?kimi-coding\b"
 _SUBSHELL_START = r"(?:\$\(|\`|(?:\A|(?<=\s))\()(?:\s*(?:" + _WRAP_START + r"))?"
 KIMI_SEG_RE = re.compile(
     r"\A(?:" + _WRAP_START + r")" + _KIMI_NAME
-    + r"|\A(?:" + _WRAP_START + r")pi\s+--provider(?:=|\s+)[\x22\x27]?kimi-coding\b"
+    + r"|\A(?:" + _WRAP_START + r")" + _PI_KIMI
     + r"|" + _SUBSHELL_START + _KIMI_NAME
-    + r"|" + _SUBSHELL_START + r"pi\s+--provider(?:=|\s+)[\x22\x27]?kimi-coding\b",
+    + r"|" + _SUBSHELL_START + _PI_KIMI,
     re.IGNORECASE,
 )
 KIMI_SUBAGENT_RE = re.compile(
-    r"(?:^(?:[A-Z_]+=\S+\s+)*|(?:&&|\|\||;|\|)\s+|\bsudo\s+)pi-kimi-subagent\b"
-    r"|(?:^(?:[A-Z_]+=\S+\s+)*|(?:&&|\|\||;|\|)\s+|\bsudo\s+)pi\s+--provider(?:=|\s+)[\x22\x27]?kimi-coding\b",
+    r"(?:^(?:[A-Z_]+=\S+\s+)*|(?:&&|\|\||;|\|)\s+|\bsudo\s+)" + _BIN + r"pi-kimi-subagent\b"
+    r"|(?:^(?:[A-Z_]+=\S+\s+)*|(?:&&|\|\||;|\|)\s+|\bsudo\s+)" + _BIN + r"pi\s+--provider(?:=|\s+)[\x22\x27]?kimi-coding\b",
     re.IGNORECASE,
 )
 
@@ -111,7 +113,12 @@ def _exec_containers(text: str) -> list[str]:
         if ch == "\\":
             i += 2
             continue
-        if text.startswith("$(", i):
+        procsub = (
+            q is None
+            and (i == 0 or text[i - 1] not in "<>")
+            and text.startswith(("<(", ">("), i)
+        )
+        if text.startswith("$(", i) or procsub:
             depth = 1
             j = i + 2
             inner_q = None
@@ -335,14 +342,15 @@ def is_false_positive_command(command: str) -> bool:
 def _is_help_probe(seg: str) -> bool:
     """True for help/probe invocations (env/sudo prefixes and = provider form)."""
     s = seg
+    not_bin = r"(?!(?:[^\s;&|()\"']*/)?(?:pi-kimi-subagent\b|pi\b))"
     while True:
         m = re.match(
-            r"(?:sudo(?:\s+-\S+(?:\s+(?!pi-kimi-subagent\b|pi\b)\S+)?)*\s+"
+            r"(?:" + _BIN + r"sudo(?:\s+-\S+(?:\s+" + not_bin + r"\S+)?)*\s+"
             r"|(?:eval|exec(?:\s+-[A-Za-z]+)*|command(?:\s+-[A-Za-z]+)*)\s+"
             r"|(?:time|!)\s+"
-            r"|(?:env|nice|nohup|setsid|stdbuf|ionice|xargs)(?:\s+(?!pi-kimi-subagent\b|pi\b)\S+){0,3}\s+"
-            r"|timeout(?:\s+(?:-\S+(?:\s+(?!pi-kimi-subagent\b|pi\b)\S+)?|[0-9][0-9.]*[sm]?))*\s+"
-            r"|taskset(?:\s+(?:-\S+(?:\s+(?!pi-kimi-subagent\b|pi\b)\S+)?|(?!pi-kimi-subagent\b|pi\b)[^\s;&|()]+))*\s+"
+            r"|" + _BIN + r"(?:env|nice|nohup|setsid|stdbuf|ionice|xargs)(?:\s+" + not_bin + r"\S+){0,3}\s+"
+            r"|" + _BIN + r"timeout(?:\s+(?:-\S+(?:\s+" + not_bin + r"\S+)?|[0-9][0-9.]*[sm]?))*\s+"
+            r"|" + _BIN + r"taskset(?:\s+(?:-\S+(?:\s+" + not_bin + r"\S+)?|" + not_bin + r"[^\s;&|()]+))*\s+"
             r"|[A-Z_][A-Z0-9_]*=\S+\s+)+",
             s,
         )
@@ -353,7 +361,8 @@ def _is_help_probe(seg: str) -> bool:
     s = re.sub(r"--provider\s+([\"'])kimi-coding\1", "--provider kimi-coding", s, count=1)
     return bool(
         re.match(
-            r"pi-kimi-subagent --help(?![A-Za-z0-9-])|pi --provider kimi-coding --help(?![A-Za-z0-9-])",
+            _BIN + r"pi-kimi-subagent --help(?![A-Za-z0-9-])|"
+            + _BIN + r"pi --provider kimi-coding --help(?![A-Za-z0-9-])",
             s,
         )
     )
@@ -506,7 +515,7 @@ def unwrap_python_exec(text: str) -> str:
     pattern = re.compile(
         r"(?P<prefix>^|&&\s*|\|\|\s*|;\s*|\|\s*|\n\s*)"
         + _CMD_WRAP_PREFIX
-        + r"python3?\s+(?:-[A-Za-z]+\s+)*-c\s+(" + _SHELL_ARG + r"|[^\s;&|()]+)"
+        + r"(?:[^\s;&|()]*/)?python3?(?:\.\d+)?\s+(?:-[A-Za-z]+\s+)*-c\s+(" + _SHELL_ARG + r"|[^\s;&|()]+)"
     )
     for m in pattern.finditer(text):
         if m.start() < pos:
@@ -521,8 +530,8 @@ def unwrap_python_exec(text: str) -> str:
         string_spans = _python_string_spans(body)
         lits: list[str] = []
         for lm in re.finditer(
-            r"(?:os\.system|os\.popen|popen|subprocess\.(?:run|call|check_output|check_call|Popen)"
-            r"|os\.exec\w*|eval|exec|commands\.getoutput|\.system)\s*\(\s*(\[)?\s*(['\"])(.*?)\2",
+            r"(?:os\.system|os\.popen|popen|subprocess\.(?:run|call|check_output|check_call|Popen|getoutput|getstatusoutput)"
+            r"|os\.exec\w*|eval|exec|commands\.getoutput|\.system)\s*\(\s*(\[)?\s*(?:[rRbBuUfF]{1,2})?(['\"])(.*?)\2",
             body,
             re.DOTALL,
         ):
@@ -620,7 +629,7 @@ def unwrap_interpreter_exec(text: str) -> str:
     pattern = re.compile(
         r"(?P<prefix>^|&&\s*|\|\|\s*|;\s*|\|\s*|\n\s*)"
         + _CMD_WRAP_PREFIX
-        + r"(perl|ruby|node)\s+(?:-[A-Za-z]+\s+)*(?:-e|--eval)\s+(" + _SHELL_ARG + r"|[^\s;&|()]+)"
+        + r"(?:[^\s;&|()]*/)?(perl|ruby|node)\s+(?:-[A-Za-z]+\s+)*(?:-e|--eval)\s+(" + _SHELL_ARG + r"|[^\s;&|()]+)"
     )
     for m in pattern.finditer(text):
         if m.start() < pos:
@@ -643,7 +652,7 @@ def unwrap_interpreter_exec(text: str) -> str:
             for bm in re.finditer(r"`([^`]*)`", body):
                 keep(bm.group(1))
         if lang == "node":
-            helper_re = r"(?:execFileSync|execSync|execFile|spawnSync|spawn|exec|fork|system)\s*\(\s*([\"'])(.*?)\1"
+            helper_re = r"(?:execFileSync|execSync|execFile|spawnSync|spawn|exec|fork|system)\s*\(\s*([\"'`])(.*?)\1"
         elif lang == "ruby":
             helper_re = r"(?:system|exec|qx|open|spawn|`)\s*\(?\s*([\"'])(.*?)\1"
         else:
@@ -653,8 +662,8 @@ def unwrap_interpreter_exec(text: str) -> str:
             if any(a <= lm.start() < b for a, b in inert):
                 continue
             lit = lm.group(2)
-            if lm.group(1) == '"':
-                lit = re.sub(r'\\(["\\])', r"\1", lit)
+            if lm.group(1) in ('"', "`"):
+                lit = re.sub(r'\\(["\\`])', r"\1", lit)
             keep(lit)
         if not lits:
             continue
