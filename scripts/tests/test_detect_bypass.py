@@ -1045,3 +1045,32 @@ def test_shell_lexing_and_protocol_tail_do_not_hide_raw_kimi(tmp_path: Path) -> 
         "\n".join(json.dumps(line) for line in lines) + "\n", encoding="utf-8"
     )
     assert [h["command"] for h in mod.parse_bypasses_claude(session)] == commands
+
+
+def test_env_option_with_argument_does_not_hide_kimi(tmp_path: Path) -> None:
+    root = Path(__file__).resolve().parents[2]
+    mod = load_module(root / "scripts" / "detect_bypass.py")
+    session = tmp_path / "session.jsonl"
+    commands = [
+        "env -u KIMI_API_KEY pi-kimi-subagent --task x",
+        "env -C /tmp pi --provider kimi-coding fix",
+    ]
+    benign = [
+        "env -u KIMI_API_KEY pi-kimi-subagent --help",
+        "env -u KIMI_API_KEY echo hi",
+    ]
+    lines = [
+        {
+            "timestamp": "2026-05-08T10:00:00Z",
+            "message": {
+                "content": [
+                    {"type": "tool_use", "name": "Bash", "input": {"command": cmd}}
+                ]
+            },
+        }
+        for cmd in commands + benign
+    ]
+    session.write_text(
+        "\n".join(json.dumps(line) for line in lines) + "\n", encoding="utf-8"
+    )
+    assert [h["command"] for h in mod.parse_bypasses_claude(session)] == commands
