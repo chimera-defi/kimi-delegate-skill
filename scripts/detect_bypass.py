@@ -63,7 +63,7 @@ _TASKSET_PREFIX = (
 )
 _WRAP_START = (
     r"(?:" + _SUDO_PREFIX +     r"|(?:[^\s;&|()\"']*/)?env"
-    r"(?>\s+(?:-[uCPS]\s+[^\s;&|()]+|-[A-Za-z]*[uCPS]\s+[^\s;&|()]+|--(?:unset|chdir|split-string|block-signal|default-signal|ignore-signal)(?:=[^\s;&|()]+|\s+(?!(?:[^\s;&|()\"']*/)?(?:pi-kimi-subagent|pi)\b)[^\s;&|()]+)?|-[^\s;&|()]+|" + _ASSIGNMENT + r")){0,4}\s+"
+    r"(?>\s+(?:-[uCPS]\s+[^\s;&|()]+|-[A-Za-z]*[uCPS]\s+[^\s;&|()]+|--(?:unset|chdir|split-string|block-signal|default-signal|ignore-signal)(?:=[^\s;&|()]*|\s+(?!(?:[^\s;&|()\"']*/)?(?:pi-kimi-subagent|pi)\b)[^\s;&|()]+)?|-[^\s;&|()]+|" + _ASSIGNMENT + r")){0,4}\s+"
     r"|(?:[^\s;&|()\"']*/)?(?:nice|nohup|setsid|stdbuf|ionice)"
     r"(?>\s+(?:-[^\s;&|()]+|" + _ASSIGNMENT + r"|[0-9][0-9.]*[sm]?)){0,4}\s+"
     r"|(?:[^\s;&|()\"']*/)?xargs(?>\s+(?:[^\s;&|()\"']*/)?(?:sudo|env|nice|nohup|setsid|stdbuf|ionice|xargs|timeout|taskset)\b|\s+-[^\s;&|()]+|\s+" + _ASSIGNMENT + r"){0,4}\s+"
@@ -802,7 +802,13 @@ def unwrap_env_script(text: str) -> str:
     """Feed an `env -S/--split-string` script back as command text."""
     m = re.search(
         r"(?:[^\s;&|()\"']*/)?env(?:\s+[^\s;&|()\"']+)*\s+"
-        r"(?:-S|--split-string)(?:=?|\s+)(?P<arg>" + _SHELL_ARG + r"|[^\s;&|()]+)",
+        r"(?:"
+        r"--split-string(?:=(?P<l_att>" + _SHELL_ARG + r"|[^\s;&|()]+)"
+        r"|\s+(?P<l_sep>" + _SHELL_ARG + r"|[^\s;&|()]+))"
+        r"|-[A-Za-z]*S(?:"
+        r"(?P<s_att>" + _SHELL_ARG + r"|[^\s;&|()=][^\s;&|()]*)"
+        r"|\s+(?P<s_sep>" + _SHELL_ARG + r"|[^\s;&|()]+))"
+        r")",
         text,
     )
     if not m:
@@ -810,7 +816,12 @@ def unwrap_env_script(text: str) -> str:
     spans = _quoted_spans(text)
     if any(a <= m.start() < b for a, b in spans):
         return text
-    arg = m.group("arg")
+    arg = (
+        m.group("l_att")
+        or m.group("l_sep")
+        or m.group("s_att")
+        or m.group("s_sep")
+    )
     if arg[:1] in ("'", '"'):
         inner = arg[1:-1]
         if arg[0] == '"':
