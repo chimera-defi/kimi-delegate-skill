@@ -62,7 +62,9 @@ _TASKSET_PREFIX = (
     r"(?:[^\s;&|()\"']*/)?taskset\s+(?:-[^\s;&|()]+\s+(?:[^\s;&|()]+\s+)?)*[0-9][0-9.,-]*\s+"
 )
 _WRAP_START = (
-    r"(?:" + _SUDO_PREFIX +     r"|(?:[^\s;&|()\"']*/)?(?:env|nice|nohup|setsid|stdbuf|ionice)"
+    r"(?:" + _SUDO_PREFIX +     r"|(?:[^\s;&|()\"']*/)?env"
+    r"(?>\s+(?:-[uCPS]\s+[^\s;&|()]+|-[^\s;&|()]+|" + _ASSIGNMENT + r")){0,4}\s+"
+    r"|(?:[^\s;&|()\"']*/)?(?:nice|nohup|setsid|stdbuf|ionice)"
     r"(?>\s+(?:-[^\s;&|()]+|" + _ASSIGNMENT + r"|[0-9][0-9.]*[sm]?)){0,4}\s+"
     r"|(?:[^\s;&|()\"']*/)?xargs(?>\s+(?:[^\s;&|()\"']*/)?(?:sudo|env|nice|nohup|setsid|stdbuf|ionice|xargs|timeout|taskset)\b|\s+-[^\s;&|()]+|\s+" + _ASSIGNMENT + r"){0,4}\s+"
     r"|" + _TIMEOUT_PREFIX + r"|" + _TASKSET_PREFIX
