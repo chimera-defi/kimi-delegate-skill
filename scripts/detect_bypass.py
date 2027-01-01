@@ -347,7 +347,7 @@ def _is_help_probe(seg: str) -> bool:
         m = re.match(
             r"(?:" + _BIN + r"sudo(?:\s+-\S+(?:\s+" + not_bin + r"\S+)?)*\s+"
             r"|(?:eval|exec(?:\s+-[A-Za-z]+)*|command(?:\s+-[A-Za-z]+)*)\s+"
-            r"|(?:time|!)\s+"
+            r"|(?:time|!|then|do|else|elif|if|while|until|\{)\s+"
             r"|" + _BIN + r"(?:env|nice|nohup|setsid|stdbuf|ionice|xargs)(?:\s+" + not_bin + r"\S+){0,3}\s+"
             r"|" + _BIN + r"timeout(?:\s+(?:-\S+(?:\s+" + not_bin + r"\S+)?|[0-9][0-9.]*[sm]?))*\s+"
             r"|" + _BIN + r"taskset(?:\s+(?:-\S+(?:\s+" + not_bin + r"\S+)?|" + not_bin + r"[^\s;&|()]+))*\s+"
