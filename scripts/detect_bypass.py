@@ -1002,7 +1002,11 @@ def _machine_protocol_command(command: str) -> bool:
                 ):
                     return False
             continue
-        if kimi_invocation(seg):
+        if (
+            kimi_invocation(seg)
+            and not _is_help_probe(seg)
+            and not _is_help_probe(unwrap_shell_c(seg))
+        ):
             return False
     return saw_protocol
 

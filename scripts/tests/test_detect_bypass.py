@@ -1026,6 +1026,8 @@ def test_shell_lexing_and_protocol_tail_do_not_hide_raw_kimi(tmp_path: Path) -> 
         '"pi-kimi-subagent" --help',
         "pi --model k2p6 --provider kimi-coding --help",
         "pi --tools read,bash --print --mode json --provider kimi-coding --session abc123 Test",
+        "pi --provider kimi-coding --mode json --session abc Test; pi-kimi-subagent --help",
+        "pi --provider kimi-coding --mode json --session abc Test && pi-kimi-subagent --help",
     ]
     lines = [
         {
