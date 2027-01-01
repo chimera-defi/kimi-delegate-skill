@@ -63,7 +63,7 @@ _TASKSET_PREFIX = (
 )
 _WRAP_START = (
     r"(?:" + _SUDO_PREFIX +     r"|(?:[^\s;&|()\"']*/)?env"
-    r"(?>\s+(?:-[uCPS]\s+[^\s;&|()]+|-[A-Za-z]*[uCPS]\s+[^\s;&|()]+|--(?:unset|chdir|split-string|block-signal|default-signal|ignore-signal)(?:=[^\s;&|()]+|\s+(?!(?:[^\s;&|()\"']*/)?(?:pi-kimi-subagent|pi)\b)[^\s;&|()]+)?|-[^\s;&|()]+|" + _ASSIGNMENT + r")){0,4}\s+"
+    r"(?>\s+(?:-[uCPS]\s+[^\s;&|()]+|-[A-Za-z]*[uCPS]\s+[^\s;&|()]+|--(?:unset|chdir|split-string|block-signal|default-signal|ignore-signal)(?:=[^\s;&|()]*|\s+(?!(?:[^\s;&|()\"']*/)?(?:pi-kimi-subagent|pi)\b)[^\s;&|()]+)?|-[^\s;&|()]+|" + _ASSIGNMENT + r")){0,4}\s+"
     r"|(?:[^\s;&|()\"']*/)?(?:nice|nohup|setsid|stdbuf|ionice)"
     r"(?>\s+(?:-[^\s;&|()]+|" + _ASSIGNMENT + r"|[0-9][0-9.]*[sm]?)){0,4}\s+"
     r"|(?:[^\s;&|()\"']*/)?xargs(?>\s+(?:[^\s;&|()\"']*/)?(?:sudo|env|nice|nohup|setsid|stdbuf|ionice|xargs|timeout|taskset)\b|\s+-[^\s;&|()]+|\s+" + _ASSIGNMENT + r"){0,4}\s+"
@@ -801,8 +801,15 @@ def unwrap_herestring(text: str) -> str:
 def unwrap_env_script(text: str) -> str:
     """Feed an `env -S/--split-string` script back as command text."""
     m = re.search(
-        r"(?:[^\s;&|()\"']*/)?env(?:\s+[^\s;&|()\"']+)*\s+"
-        r"(?:-S|--split-string)(?:=?|\s+)(?P<arg>" + _SHELL_ARG + r"|[^\s;&|()]+)",
+        r"(?P<pre>(?:[^\s;&|()\"']*/)?env(?:\s+[^\s;&|()\"']+)*?)\s+"
+        r"(?:"
+        r"--split-string(?:=(?P<l_att>" + _SHELL_ARG + r"|[^\s;&|()]*)"
+        r"|\s+(?P<l_sep>" + _SHELL_ARG + r"|[^\s;&|()]+))"
+        r"|-[A-Za-z]*S(?:"
+        r"=(?P<s_eq>" + _SHELL_ARG + r"|[^\s;&|()]*)"
+        r"|(?P<s_att>" + _SHELL_ARG + r"|[^\s;&|()=][^\s;&|()]*)"
+        r"|\s+(?P<s_sep>" + _SHELL_ARG + r"|[^\s;&|()]+))"
+        r")",
         text,
     )
     if not m:
@@ -810,14 +817,19 @@ def unwrap_env_script(text: str) -> str:
     spans = _quoted_spans(text)
     if any(a <= m.start() < b for a, b in spans):
         return text
-    arg = m.group("arg")
+    arg = next(
+        m.group(name)
+        for name in ("l_att", "l_sep", "s_eq", "s_att", "s_sep")
+        if m.group(name) is not None
+    )
     if arg[:1] in ("'", '"'):
         inner = arg[1:-1]
         if arg[0] == '"':
             inner = re.sub(r'\\(["\\])', r"\1", inner)
     else:
         inner = arg
-    return text[: m.start()] + inner + text[m.end() :]
+    pre = m.group("pre")
+    return text[: m.start("pre")] + pre + " " + inner + text[m.end() :]
 
 
 def unwrap_procsub(text: str) -> str:
