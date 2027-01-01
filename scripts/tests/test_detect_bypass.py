@@ -1054,10 +1054,17 @@ def test_env_option_with_argument_does_not_hide_kimi(tmp_path: Path) -> None:
     commands = [
         "env -u KIMI_API_KEY pi-kimi-subagent --task x",
         "env -C /tmp pi --provider kimi-coding fix",
+        "env -iS 'pi-kimi-subagent fix'",
+        "env -iS pi-kimi-subagent fix",
+        "env --split-string= pi-kimi-subagent fix",
+        "env -S= pi-kimi-subagent fix",
     ]
     benign = [
         "env -u KIMI_API_KEY pi-kimi-subagent --help",
         "env -u KIMI_API_KEY echo hi",
+        "env -iS 'pi-kimi-subagent --help'",
+        "env -S 'echo pi-kimi-subagent fix'",
+        "env -S=pi-kimi-subagent fix",
     ]
     lines = [
         {
