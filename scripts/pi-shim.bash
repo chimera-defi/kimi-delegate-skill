@@ -80,9 +80,32 @@ __kd_detect_repo_scale() {
 # Run scale detection on shell startup and after every cd
 __kd_detect_repo_scale
 
+__kd_recursion_ok() {
+    # True when an ancestor process actually runs the skill launcher; the
+    # KIMI_DELEGATE_ACTIVE env alone is caller-controlled and forging it
+    # forwarded raw Kimi calls to the real binary un-intercepted.
+    local pid=$$ i cmdline ppid tok
+    for i in 1 2 3 4 5 6 7 8; do
+        cmdline="$(tr '\0' '\n' < "/proc/$pid/cmdline" 2>/dev/null)"
+        while IFS= read -r tok; do
+            [[ -z "$tok" ]] && continue
+            if [[ "$tok" == */scripts/delegate.py || "$tok" == */scripts/fallback.py || "$tok" == */scripts/env_check.py || "$tok" == */kimi-delegate ]]; then
+                return 0
+            fi
+        done <<< "$cmdline"
+        ppid="$(awk '/^PPid:/{print $2}' "/proc/$pid/status" 2>/dev/null)"
+        if [[ -z "$ppid" || "$ppid" == "0" ]]; then
+            break
+        fi
+        pid="$ppid"
+    done
+    return 1
+}
+
 pi() {
-    # Recursion guard: if we're already inside the wrapper, forward to real pi
-    if [[ -n "${KIMI_DELEGATE_ACTIVE:-}" ]]; then
+    # Recursion guard: forward only when a skill launcher ancestor proves the
+    # call comes from inside the delegation chain; otherwise intercept below.
+    if [[ -n "${KIMI_DELEGATE_ACTIVE:-}" ]] && __kd_recursion_ok; then
         command pi "$@"
         return $?
     fi
@@ -183,8 +206,9 @@ pi() {
 
 # Also intercept pi-kimi-subagent if called directly
 pi-kimi-subagent() {
-    # Recursion guard: if we're already inside the wrapper, forward to real binary
-    if [[ -n "${KIMI_DELEGATE_ACTIVE:-}" ]]; then
+    # Recursion guard: forward only when a skill launcher ancestor proves the
+    # call comes from inside the delegation chain; otherwise intercept below.
+    if [[ -n "${KIMI_DELEGATE_ACTIVE:-}" ]] && __kd_recursion_ok; then
         command pi-kimi-subagent "$@"
         return $?
     fi

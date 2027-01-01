@@ -13,6 +13,7 @@ This wrapper is more robust than the bash shim because it works in:
 import os
 import re
 import sys
+from pathlib import Path
 
 
 def _delegate_depth() -> int:
@@ -38,36 +39,61 @@ VALUE_FLAGS = {
 }
 
 
-def is_inside_delegate() -> bool:
-    """Detect if we're being called from within kimi-delegate (avoid recursion)."""
-    if os.environ.get("KIMI_DELEGATE_ACTIVE"):
-        return True
+_SKILL_ROOT = Path(__file__).resolve().parents[1]
+_LAUNCHER_TOKENS = (
+    "/scripts/delegate.py",
+    "/scripts/fallback.py",
+    "/scripts/env_check.py",
+)
+
+
+def _cmdline_tokens(pid: int) -> list[str]:
     try:
-        # Check parent process tree for delegate.py or kimi-delegate.
-        ppid = os.getppid()
-        with open(f"/proc/{ppid}/cmdline", "rb") as f:
-            parent_cmd = (
-                f.read().replace(b"\x00", b" ").decode("utf-8", errors="ignore")
-            )
-        # Use regex token matching to avoid false positives from directory paths
-        # like /root/.../kimi-delegate-skill containing "kimi-delegate" as substring
-        if re.search(r"(^|[\s/])delegate\.py($|[\s])", parent_cmd) or re.search(
-            r"(^|[\s/])kimi-delegate($|[\s])", parent_cmd
-        ):
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            raw = f.read()
+    except OSError:
+        return []
+    return [part.decode("utf-8", errors="ignore") for part in raw.split(b"\x00") if part]
+
+
+def _ancestor_is_skill_launcher(pid: int) -> bool:
+    """True when pid's command line invokes this skill's own launchers.
+
+    The guard must not trust caller-supplied env alone: KIMI_DELEGATE_ACTIVE=1
+    or KIMI_DELEGATE_DEPTH=2 set by any shell would otherwise forward a raw
+    Kimi call to the real binary un-intercepted. Only a process actually
+    running the skill's launcher scripts (or the kimi-delegate wrapper)
+    proves the call comes from inside the delegation chain.
+    """
+    tokens = _cmdline_tokens(pid)
+    if not tokens:
+        return False
+    for token in tokens:
+        if any(token.endswith(launcher) for launcher in _LAUNCHER_TOKENS):
             return True
-        # Check grandparent too (pi-kimi-subagent -> pi).
+        if token.endswith("/kimi-delegate"):
+            return True
+    return False
+
+
+def is_inside_delegate() -> bool:
+    """Detect if we're being called from within kimi-delegate (avoid recursion).
+
+    Requires both the marker env and a launcher ancestor: the env alone is
+    caller-controlled and forging it forwarded raw Kimi calls past the
+    wrapper.
+    """
+    if not os.environ.get("KIMI_DELEGATE_ACTIVE"):
+        return False
+    try:
+        ppid = os.getppid()
+        if _ancestor_is_skill_launcher(ppid):
+            return True
         with open(f"/proc/{ppid}/stat", "rb") as f:
             parts = f.read().split()
             grandparent = int(parts[3]) if len(parts) > 3 else 0
-        if grandparent > 1:
-            with open(f"/proc/{grandparent}/cmdline", "rb") as f:
-                gp_cmd = (
-                    f.read().replace(b"\x00", b" ").decode("utf-8", errors="ignore")
-                )
-            if re.search(r"(^|[\s/])delegate\.py($|[\s])", gp_cmd) or re.search(
-                r"(^|[\s/])kimi-delegate($|[\s])", gp_cmd
-            ):
-                return True
+        if grandparent > 1 and _ancestor_is_skill_launcher(grandparent):
+            return True
     except Exception:
         pass
     return False
@@ -229,7 +255,7 @@ args = sys.argv[1:]
 # something is wrong with env-var propagation. Forward to real binary to
 # prevent an infinite exec loop.
 _depth = _delegate_depth()
-if _depth >= 2:
+if _depth >= 2 and is_inside_delegate():
     sys.stderr.write(
         f"[kimi-delegate] Recursion depth exceeded ({_depth}); forwarding to real binary.\n"
         "  Hint: KIMI_DELEGATE_ACTIVE was lost across a subprocess boundary.\n"
