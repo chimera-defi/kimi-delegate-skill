@@ -42,6 +42,13 @@ DELEGATE_CMD_RE = re.compile(
 # Exec-wrapper prefixes only count at the start of a command segment; `$(...)`,
 # backticks and a leading subshell run the command wherever they appear.
 _BIN = r"(?:[^\s;&|()\"']*/)?"
+_BAL = r"[^()]"
+for _ in range(30):
+    _BAL = r"(?:[^()]|\(%s\))*" % _BAL
+_SH_WORD_PIECE = (
+    r"(?:\$\(%s\)|`[^`]*`|\\.|'[^']*'|\"(?:\\.|[^\"\\])*\"|[^\s;&|()\\'\"])" % _BAL
+)
+_ASSIGNMENT = r"[A-Za-z_][A-Za-z0-9_]*=(?:" + _SH_WORD_PIECE + r")*"
 _SUDO_PREFIX = (
     r"(?:[^\s;&|()\"']*/)?sudo(?>(?:\s+-u\s+[^\s;&|()]+|\s+--user(?:=[^\s;&|()]+|\s+[^\s;&|()]+)"
     r"|\s+(?:-[A-Za-z][A-Za-z0-9]*|--[A-Za-z][A-Za-z0-9-]*)"
@@ -56,12 +63,12 @@ _TASKSET_PREFIX = (
 )
 _WRAP_START = (
     r"(?:" + _SUDO_PREFIX +     r"|(?:[^\s;&|()\"']*/)?(?:env|nice|nohup|setsid|stdbuf|ionice)"
-    r"(?>\s+(?:-[^\s;&|()]+|[A-Z_][A-Z0-9_]*=[^\s;&|()]+|[0-9][0-9.]*[sm]?)){0,4}\s+"
-    r"|(?:[^\s;&|()\"']*/)?xargs(?>\s+(?:[^\s;&|()\"']*/)?(?:sudo|env|nice|nohup|setsid|stdbuf|ionice|xargs|timeout|taskset)\b|\s+-[^\s;&|()]+|\s+[A-Z_][A-Z0-9_]*=[^\s;&|()]+){0,4}\s+"
+    r"(?>\s+(?:-[^\s;&|()]+|" + _ASSIGNMENT + r"|[0-9][0-9.]*[sm]?)){0,4}\s+"
+    r"|(?:[^\s;&|()\"']*/)?xargs(?>\s+(?:[^\s;&|()\"']*/)?(?:sudo|env|nice|nohup|setsid|stdbuf|ionice|xargs|timeout|taskset)\b|\s+-[^\s;&|()]+|\s+" + _ASSIGNMENT + r"){0,4}\s+"
     r"|" + _TIMEOUT_PREFIX + r"|" + _TASKSET_PREFIX
     + r"|(?:eval|exec(?:\s+-[A-Za-z]+(?:\s+[^\s;&|()]+)?)*|command(?:\s+(?!-v\b|-V\b)-[A-Za-z]+(?:\s+[^\s;&|()]+)?)*)\s+"
-    + r"|(?:time|!)\s+"
-    + r"|[A-Z_]+=\S+\s+)*"
+    + r"|(?:time|!|then|do|else|elif|if|while|until|\{)\s+"
+    + r"|" + _ASSIGNMENT + r"\s+)*"
 )
 _KIMI_NAME = _BIN + r"pi-kimi-subagent\b"
 _PI_KIMI = _BIN + r"pi\s+--provider(?:=|\s+)[\x22\x27]?kimi-coding\b"
@@ -74,10 +81,171 @@ KIMI_SEG_RE = re.compile(
     re.IGNORECASE,
 )
 KIMI_SUBAGENT_RE = re.compile(
-    r"(?:^(?:[A-Z_]+=\S+\s+)*|(?:&&|\|\||;|\|)\s+|\bsudo\s+)" + _BIN + r"pi-kimi-subagent\b"
-    r"|(?:^(?:[A-Z_]+=\S+\s+)*|(?:&&|\|\||;|\|)\s+|\bsudo\s+)" + _BIN + r"pi\s+--provider(?:=|\s+)[\x22\x27]?kimi-coding\b",
+    r"(?:^(?:" + _ASSIGNMENT + r"\s+)*|(?:&&|\|\||;|\|)\s+|\bsudo\s+)" + _BIN + r"pi-kimi-subagent\b"
+    r"|(?:^(?:" + _ASSIGNMENT + r"\s+)*|(?:&&|\|\||;|\|)\s+|\bsudo\s+)" + _BIN + r"pi\s+--provider(?:=|\s+)[\x22\x27]?kimi-coding\b",
     re.IGNORECASE,
 )
+_WRAP_ONLY_RE = re.compile(r"\A(?:" + _WRAP_START + r")", re.IGNORECASE)
+_REDIRECT_RE = re.compile(
+    r"(?:\d+|\{[A-Za-z_][A-Za-z0-9_]*\})?"
+    r"(?:&>>|&>|<<<|<<-|<<|<>|>>|>\||>&|<&|>|<)"
+)
+
+
+def _raw_shell_word_end(text: str, start: int) -> int:
+    i = start
+    n = len(text)
+    q = None
+    consumed = False
+    while i < n:
+        ch = text[i]
+        if q is None:
+            if ch.isspace() or ch in ";&|()<>":
+                break
+            consumed = True
+            if ch == "\\":
+                i += 2 if i + 1 < n else 1
+                continue
+            if ch in ("'", '"'):
+                q = ch
+                i += 1
+                continue
+            i += 1
+            continue
+        if q == "'":
+            if ch == "'":
+                q = None
+            i += 1
+            continue
+        if ch == "\\" and i + 1 < n:
+            i += 2
+            continue
+        if ch == '"':
+            q = None
+        i += 1
+    return i if consumed else -1
+
+
+def _redirection_end(text: str, start: int) -> int:
+    match = _REDIRECT_RE.match(text, start)
+    if not match:
+        return 0
+    i = match.end()
+    while i < len(text) and text[i] in " \t":
+        i += 1
+    end = _raw_shell_word_end(text, i)
+    return end if end > i else 0
+
+
+def _shell_words(text: str) -> list[str]:
+    """Canonicalize shell words, removing shell quoting syntax."""
+    words: list[str] = []
+    i = 0
+    n = len(text)
+    while True:
+        while i < n and text[i].isspace():
+            i += 1
+        if i >= n or text[i] in ";&|()":
+            break
+        redir_end = _redirection_end(text, i)
+        if redir_end:
+            i = redir_end
+            continue
+        chars: list[str] = []
+        q = None
+        started = False
+        while i < n:
+            ch = text[i]
+            if q is None:
+                if ch.isspace() or ch in ";&|()<>":
+                    break
+                started = True
+                if ch == "\\":
+                    i += 1
+                    if i < n:
+                        if text[i] != "\n":
+                            chars.append(text[i])
+                        i += 1
+                    continue
+                if ch in ("'", '"'):
+                    q = ch
+                    i += 1
+                    continue
+                chars.append(ch)
+                i += 1
+                continue
+            if q == "'":
+                if ch == "'":
+                    q = None
+                else:
+                    chars.append(ch)
+                i += 1
+                continue
+            if ch == "\\" and i + 1 < n and text[i + 1] in '\\"$`\n':
+                if text[i + 1] != "\n":
+                    chars.append(text[i + 1])
+                i += 2
+                continue
+            if ch == '"':
+                q = None
+                i += 1
+                continue
+            chars.append(ch)
+            i += 1
+        if not started and not chars:
+            break
+        words.append("".join(chars))
+    return words
+
+
+def _canonical_command_words(seg: str) -> list[str]:
+    s = seg.lstrip()
+    while s.startswith("("):
+        s = s[1:].lstrip()
+    while True:
+        changed = False
+        while True:
+            end = _redirection_end(s, 0)
+            if not end:
+                break
+            s = s[end:].lstrip()
+            changed = True
+        match = _WRAP_ONLY_RE.match(s)
+        if match and match.end():
+            s = s[match.end() :].lstrip()
+            continue
+        if not changed:
+            break
+    return _shell_words(s)
+
+
+def _exe_is(word: str, name: str) -> bool:
+    lower = word.lower()
+    return lower == name or lower.endswith("/" + name)
+
+
+def _canonical_kimi_invocation(seg: str) -> bool:
+    """True for a direct Kimi invocation after shell quote removal."""
+    words = _canonical_command_words(seg)
+    if not words:
+        return False
+    if _exe_is(words[0], "pi-kimi-subagent"):
+        return True
+    if not _exe_is(words[0], "pi"):
+        return False
+    args = [word.lower() for word in words[1:]]
+    for idx, arg in enumerate(args):
+        if arg == "--":
+            break
+        if (
+            arg == "--provider"
+            and idx + 1 < len(args)
+            and args[idx + 1] == "kimi-coding"
+        ):
+            return True
+        if arg == "--provider=kimi-coding":
+            return True
+    return False
 
 
 def _exec_containers(text: str) -> list[str]:
@@ -218,10 +386,30 @@ def _quoted_spans(text: str) -> list[tuple[int, int]]:
 def _normalize_chain_operators(command: str) -> str:
     """Turn newlines and single '&' outside quotes into '; ' chain separators."""
     spans = _quoted_spans(command)
-    pattern = re.compile(r"\n|(?<![<>&])&(?![<>&])")
 
     def repl(part: str) -> str:
-        return pattern.sub(" ; ", part)
+        out: list[str] = []
+        i = 0
+        while i < len(part):
+            ch = part[i]
+            if ch == "\\" and i + 1 < len(part):
+                if part[i + 1] != "\n":
+                    out.append(ch)
+                    out.append(part[i + 1])
+                i += 2
+                continue
+            if ch == "\n":
+                out.append(" ; ")
+            elif (
+                ch == "&"
+                and (i == 0 or part[i - 1] not in "<>&")
+                and (i + 1 == len(part) or part[i + 1] not in "<>&")
+            ):
+                out.append(" ; ")
+            else:
+                out.append(ch)
+            i += 1
+        return "".join(out)
 
     pieces: list[str] = []
     pos = 0
@@ -341,17 +529,40 @@ def is_false_positive_command(command: str) -> bool:
 
 def _is_help_probe(seg: str) -> bool:
     """True for help/probe invocations (env/sudo prefixes and = provider form)."""
+    words = _canonical_command_words(seg)
+    if words:
+        args = [word.lower() for word in words[1:]]
+        if _exe_is(words[0], "pi-kimi-subagent") and args[:1] == ["--help"]:
+            return True
+        if _exe_is(words[0], "pi"):
+            provider = False
+            help_seen = False
+            for idx, arg in enumerate(args):
+                if arg == "--":
+                    break
+                if (
+                    arg == "--provider"
+                    and idx + 1 < len(args)
+                    and args[idx + 1] == "kimi-coding"
+                ):
+                    provider = True
+                if arg == "--provider=kimi-coding":
+                    provider = True
+                if arg == "--help":
+                    help_seen = True
+            if provider and help_seen:
+                return True
     s = seg
     not_bin = r"(?!(?:[^\s;&|()\"']*/)?(?:pi-kimi-subagent\b|pi\b))"
     while True:
         m = re.match(
             r"(?:" + _BIN + r"sudo(?:\s+-\S+(?:\s+" + not_bin + r"\S+)?)*\s+"
             r"|(?:eval|exec(?:\s+-[A-Za-z]+)*|command(?:\s+-[A-Za-z]+)*)\s+"
-            r"|(?:time|!)\s+"
+            r"|(?:time|!|then|do|else|elif|if|while|until|\{)\s+"
             r"|" + _BIN + r"(?:env|nice|nohup|setsid|stdbuf|ionice|xargs)(?:\s+" + not_bin + r"\S+){0,3}\s+"
             r"|" + _BIN + r"timeout(?:\s+(?:-\S+(?:\s+" + not_bin + r"\S+)?|[0-9][0-9.]*[sm]?))*\s+"
             r"|" + _BIN + r"taskset(?:\s+(?:-\S+(?:\s+" + not_bin + r"\S+)?|" + not_bin + r"[^\s;&|()]+))*\s+"
-            r"|[A-Z_][A-Z0-9_]*=\S+\s+)+",
+            r"|" + _ASSIGNMENT + r"\s+)+",
             s,
         )
         if not m:
@@ -413,7 +624,7 @@ def _chain_outside_quotes(s: str) -> int:
 _SHELL_C_RE = re.compile(
     r"(?P<prefix>^|&&\s*|\|\|\s*|;\s*|\|\s*|\n\s*)"
     r"(?:(?:sudo|env|exec|eval|timeout|nice|nohup|setsid|stdbuf|ionice|taskset|xargs)\s+(?:-[^\s;&|()]+(?:\s+[^\s;&|()]+)?|[0-9][0-9.]*[sm]?(?:\s+[0-9][0-9.]*[sm]?)?)*\s*|command(?:\s+(?!-v\b|-V\b)-[A-Za-z]+)*(?!\s+-[vV]\b)\s+)*"
-    r"(?:[A-Z_]+=\S+\s+)*"
+    r"(?:" + _ASSIGNMENT + r"\s+)*"
     r"(?:(?:[^\s;&|()]*/)?(?:bash|sh|zsh|dash|ksh)\s+"
     r"(?:-[A-Za-z]+\s+)*(?:-[A-Za-z]*c[A-Za-z]*|--command)\s+"
     r"|eval\s+)"
@@ -497,7 +708,7 @@ _CMD_WRAP_PREFIX = (
     r"(?:-[^\s;&|()]+(?:\s+[^\s;&|()]+)?|[0-9][0-9.]*[sm]?(?:\s+[0-9][0-9.]*[sm]?)?)*\s*"
     r"|command(?:\s+(?!-v\b|-V\b)-[A-Za-z]+)*(?!\s+-[vV]\b)\s+"
     r"|(?:time|!)\s+)*"
-    r"(?:[A-Z_]+=\S+\s+)*"
+    r"(?:" + _ASSIGNMENT + r"\s+)*"
 )
 _SHELL_ARG = r'"(?:\\.|[^"\\])*"|\'[^\']*\''
 
@@ -733,6 +944,8 @@ def kimi_invocation(text: str) -> bool:
         else:
             seg = t[pos : pos + idx]
         s2 = seg.lstrip()
+        if _canonical_kimi_invocation(s2):
+            return True
         m = KIMI_SEG_RE.search(s2)
         if m is not None:
             p = pos + (len(seg) - len(s2)) + m.start()
@@ -746,6 +959,64 @@ def kimi_invocation(text: str) -> bool:
         if kimi_invocation(inner):
             return True
     return False
+
+
+def _canonical_machine_protocol(seg: str) -> bool:
+    words = _canonical_command_words(seg)
+    if not words or not _exe_is(words[0], "pi"):
+        return False
+    args = [word.lower() for word in words[1:]]
+    for idx, arg in enumerate(args):
+        if arg == "--":
+            break
+        if (
+            arg == "--mode"
+            and idx + 1 < len(args)
+            and args[idx + 1] == "json"
+        ):
+            return True
+        if (
+            arg == "--mode=json"
+            or arg == "--session"
+            or arg.startswith("--session=")
+        ):
+            return True
+    return False
+
+
+def _help_probe_without_raw(seg: str) -> bool:
+    """True when seg is only a help probe, with no raw call inside it."""
+    flat = unwrap_shell_c(seg)
+    if not (_is_help_probe(seg) or _is_help_probe(flat)):
+        return False
+    for candidate in (seg, flat):
+        for inner in _exec_containers(candidate):
+            if kimi_invocation(inner) and not _help_probe_without_raw(inner):
+                return False
+    return True
+
+
+def _machine_protocol_command(command: str) -> bool:
+    """True when protocol flags are not masking a separate raw invocation."""
+    text = _normalize_chain_operators(unwrap_shell_c(command))
+    saw_protocol = False
+    for seg in _split_chain_outside_quotes(text):
+        seg = seg.lstrip()
+        protocol = _canonical_machine_protocol(seg)
+        saw_protocol = saw_protocol or protocol
+        if protocol and _canonical_kimi_invocation(seg):
+            for inner in _exec_containers(seg):
+                if (
+                    kimi_invocation(inner)
+                    and not _is_help_probe(inner)
+                    and not _is_help_probe(unwrap_shell_c(inner))
+                    and not _machine_protocol_command(inner)
+                ):
+                    return False
+            continue
+        if kimi_invocation(seg) and not _help_probe_without_raw(seg):
+            return False
+    return saw_protocol
 
 
 def repo_slug(repo_path: Path) -> str:
@@ -835,10 +1106,12 @@ def parse_bypasses_claude(path: Path) -> list[dict[str, Any]]:
             effective = _normalize_chain_operators(unwrap_shell_c(command))
             if is_false_positive_command(command) or is_false_positive_command(effective):
                 continue
-            if is_machine_protocol_call(command) or is_machine_protocol_call(effective):
+            if _machine_protocol_command(command) or _machine_protocol_command(
+                effective
+            ):
                 continue
-            # Raw Kimi call but NOT through the wrapper
-            if kimi_invocation(command) and not is_delegate_command(effective):
+            # Raw Kimi call
+            if kimi_invocation(command):
                 ts = event.get("timestamp", "")
                 bypasses.append(
                     {
@@ -936,9 +1209,9 @@ def parse_bypasses_codex(path: Path) -> list[dict[str, Any]]:
         effective = _normalize_chain_operators(unwrap_shell_c(cmd))
         if is_false_positive_command(cmd) or is_false_positive_command(effective):
             continue
-        if is_machine_protocol_call(cmd) or is_machine_protocol_call(effective):
+        if _machine_protocol_command(cmd) or _machine_protocol_command(effective):
             continue
-        if kimi_invocation(cmd) and not is_delegate_command(effective):
+        if kimi_invocation(cmd):
             bypasses.append(
                 {
                     "source": "codex",
@@ -1097,7 +1370,7 @@ def detect_bypasses(
                         effective = unwrap_shell_c(cmd)
                         if is_false_positive_command(cmd) or is_false_positive_command(effective):
                             continue
-                        if is_machine_protocol_call(cmd) or is_machine_protocol_call(effective):
+                        if _machine_protocol_command(cmd) or _machine_protocol_command(effective):
                             continue
                         if is_delegate_command(cmd) or is_delegate_command(effective):
                             total_delegate += 1
@@ -1116,7 +1389,7 @@ def detect_bypasses(
             effective = unwrap_shell_c(cmd)
             if is_false_positive_command(cmd) or is_false_positive_command(effective):
                 continue
-            if is_machine_protocol_call(cmd) or is_machine_protocol_call(effective):
+            if _machine_protocol_command(cmd) or _machine_protocol_command(effective):
                 continue
             if is_delegate_command(cmd) or is_delegate_command(effective):
                 total_delegate += 1

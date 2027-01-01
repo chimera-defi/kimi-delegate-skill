@@ -955,6 +955,22 @@ def test_interpreter_exec_with_prefixed_or_template_literals_is_detected(
     assert [h["command"] for h in hits] == commands
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        "{ pi-kimi-subagent --task x; }",
+        "if true; then pi-kimi-subagent --task x; fi",
+        "for i in 1; do pi-kimi-subagent --task x; done",
+        "if false; then :; else pi-kimi-subagent --task x; fi",
+    ],
+)
+def test_kimi_after_shell_compound_keyword_is_detected(command: str) -> None:
+    root = Path(__file__).resolve().parents[2]
+    mod = load_module(root / "scripts" / "detect_bypass.py")
+    assert mod.kimi_invocation(command)
+    assert not mod.is_false_positive_command(command)
+
+
 def test_absolute_path_kimi_invocations_are_detected(tmp_path: Path) -> None:
     root = Path(__file__).resolve().parents[2]
     mod = load_module(root / "scripts" / "detect_bypass.py")
@@ -969,6 +985,50 @@ def test_absolute_path_kimi_invocations_are_detected(tmp_path: Path) -> None:
         "cat /usr/bin/pi-kimi-subagent",
         "/usr/bin/pi-kimi-subagent --help",
         "/usr/bin/env pi-kimi-subagent --help",
+    ]
+    lines = [
+        {
+            "timestamp": "2026-05-08T10:00:00Z",
+            "message": {
+                "content": [
+                    {"type": "tool_use", "name": "Bash", "input": {"command": cmd}}
+                ]
+            },
+        }
+        for cmd in commands + benign
+    ]
+    session.write_text(
+        "\n".join(json.dumps(line) for line in lines) + "\n", encoding="utf-8"
+    )
+    assert [h["command"] for h in mod.parse_bypasses_claude(session)] == commands
+
+
+def test_shell_lexing_and_protocol_tail_do_not_hide_raw_kimi(tmp_path: Path) -> None:
+    root = Path(__file__).resolve().parents[2]
+    mod = load_module(root / "scripts" / "detect_bypass.py")
+    session = tmp_path / "session.jsonl"
+    commands = [
+        '"pi-kimi-subagent" fix the parser',
+        r"\pi-kimi-subagent fix the parser",
+        "pi-kimi-sub\\\nagent fix the parser",
+        "A1=1 pi-kimi-subagent fix the parser",
+        "A1='x y' pi-kimi-subagent fix the parser",
+        "pi --model k2p6 --provider kimi-coding --print hi",
+        "pi 2>/dev/null --model k2p6 --provider kimi-coding --print hi",
+        "pi-kimi-subagent fix the parser; echo --session abc",
+        "pi-kimi-subagent fix; ./skills/kimi-delegate/scripts/delegate.py --task x",
+        './skills/kimi-delegate/scripts/delegate.py --task "$(pi-kimi-subagent fix)"',
+        "pi --provider kimi-coding --print hi; pi --mode json --help",
+        'pi --provider kimi-coding --mode json --session abc "task $(pi-kimi-subagent fix)"',
+        "pi --provider kimi-coding --mode json --session abc Test; pi-kimi-subagent --help $(pi-kimi-subagent fix)",
+    ]
+    benign = [
+        'echo "pi-kimi-subagent fix the parser"',
+        '"pi-kimi-subagent" --help',
+        "pi --model k2p6 --provider kimi-coding --help",
+        "pi --tools read,bash --print --mode json --provider kimi-coding --session abc123 Test",
+        "pi --provider kimi-coding --mode json --session abc Test; pi-kimi-subagent --help",
+        "pi --provider kimi-coding --mode json --session abc Test && pi-kimi-subagent --help",
     ]
     lines = [
         {
