@@ -803,9 +803,9 @@ def unwrap_env_script(text: str) -> str:
     m = re.search(
         r"(?P<pre>(?:[^\s;&|()\"']*/)?env(?:\s+[^\s;&|()\"']+)*?)\s+"
         r"(?:"
-        r"--split-string(?:=(?P<l_att>" + _SHELL_ARG + r"|[^\s;&|()]*)"
+        r"--split-string(?:''|\"\")*(?:=(?P<l_att>" + _SHELL_ARG + r"|[^\s;&|()]*)"
         r"|\s+(?P<l_sep>" + _SHELL_ARG + r"|[^\s;&|()]+))"
-        r"|-[A-Za-z]*S(?:"
+        r"|-[A-Za-z]*S(?:''|\"\")*(?:"
         r"=(?P<s_eq>" + _SHELL_ARG + r"|[^\s;&|()]*)"
         r"|(?P<s_att>" + _SHELL_ARG + r"|[^\s;&|()=][^\s;&|()]*)"
         r"|\s+(?P<s_sep>" + _SHELL_ARG + r"|[^\s;&|()]+))"

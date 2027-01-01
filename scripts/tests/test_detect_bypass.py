@@ -1073,6 +1073,9 @@ def test_env_option_with_argument_does_not_hide_kimi(tmp_path: Path) -> None:
         "env --split-string ' ' pi-kimi-subagent fix",
         "env --split-string= pi-kimi-subagent fix",
         "env -S= pi-kimi-subagent fix",
+        "env --split-string'' pi-kimi-subagent fix",
+        'env --split-string"" pi-kimi-subagent fix',
+        "env -S'' 'pi-kimi-subagent fix'",
     ]
     benign = [
         "env -u KIMI_API_KEY pi-kimi-subagent --help",
