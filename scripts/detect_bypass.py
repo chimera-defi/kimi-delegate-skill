@@ -113,7 +113,12 @@ def _exec_containers(text: str) -> list[str]:
         if ch == "\\":
             i += 2
             continue
-        if text.startswith("$(", i):
+        procsub = (
+            q is None
+            and (i == 0 or text[i - 1] not in "<>")
+            and text.startswith(("<(", ">("), i)
+        )
+        if text.startswith("$(", i) or procsub:
             depth = 1
             j = i + 2
             inner_q = None
@@ -525,7 +530,7 @@ def unwrap_python_exec(text: str) -> str:
         string_spans = _python_string_spans(body)
         lits: list[str] = []
         for lm in re.finditer(
-            r"(?:os\.system|os\.popen|popen|subprocess\.(?:run|call|check_output|check_call|Popen)"
+            r"(?:os\.system|os\.popen|popen|subprocess\.(?:run|call|check_output|check_call|Popen|getoutput|getstatusoutput)"
             r"|os\.exec\w*|eval|exec|commands\.getoutput|\.system)\s*\(\s*(\[)?\s*(?:[rRbBuUfF]{1,2})?(['\"])(.*?)\2",
             body,
             re.DOTALL,
@@ -657,8 +662,8 @@ def unwrap_interpreter_exec(text: str) -> str:
             if any(a <= lm.start() < b for a, b in inert):
                 continue
             lit = lm.group(2)
-            if lm.group(1) == '"':
-                lit = re.sub(r'\\(["\\])', r"\1", lit)
+            if lm.group(1) in ('"', "`"):
+                lit = re.sub(r'\\(["\\`])', r"\1", lit)
             keep(lit)
         if not lits:
             continue
