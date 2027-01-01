@@ -1020,6 +1020,7 @@ def test_shell_lexing_and_protocol_tail_do_not_hide_raw_kimi(tmp_path: Path) -> 
         './skills/kimi-delegate/scripts/delegate.py --task "$(pi-kimi-subagent fix)"',
         "pi --provider kimi-coding --print hi; pi --mode json --help",
         'pi --provider kimi-coding --mode json --session abc "task $(pi-kimi-subagent fix)"',
+        "pi --provider kimi-coding --mode json --session abc Test; pi-kimi-subagent --help $(pi-kimi-subagent fix)",
     ]
     benign = [
         'echo "pi-kimi-subagent fix the parser"',

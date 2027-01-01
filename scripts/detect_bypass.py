@@ -984,6 +984,18 @@ def _canonical_machine_protocol(seg: str) -> bool:
     return False
 
 
+def _help_probe_without_raw(seg: str) -> bool:
+    """True when seg is only a help probe, with no raw call inside it."""
+    flat = unwrap_shell_c(seg)
+    if not (_is_help_probe(seg) or _is_help_probe(flat)):
+        return False
+    for candidate in (seg, flat):
+        for inner in _exec_containers(candidate):
+            if kimi_invocation(inner) and not _help_probe_without_raw(inner):
+                return False
+    return True
+
+
 def _machine_protocol_command(command: str) -> bool:
     """True when protocol flags are not masking a separate raw invocation."""
     text = _normalize_chain_operators(unwrap_shell_c(command))
@@ -1002,11 +1014,7 @@ def _machine_protocol_command(command: str) -> bool:
                 ):
                     return False
             continue
-        if (
-            kimi_invocation(seg)
-            and not _is_help_probe(seg)
-            and not _is_help_probe(unwrap_shell_c(seg))
-        ):
+        if kimi_invocation(seg) and not _help_probe_without_raw(seg):
             return False
     return saw_protocol
 
