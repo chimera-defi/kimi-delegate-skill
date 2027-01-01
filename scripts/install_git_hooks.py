@@ -214,6 +214,15 @@ def install_hook(repo_path: Path, skill_root: Path, dry_run: bool = False) -> di
     """Install pre-commit hook into a single repo."""
     hooks_dir = resolve_hooks_dir(repo_path)
     if hooks_dir is None:
+        if (repo_path / ".git").exists():
+            # A repo entry with a broken git refuses silently no more: the
+            # repo would be left without the gate, indistinguishable from a
+            # non-git checkout.
+            return {
+                "repo": str(repo_path),
+                "status": "git_error",
+                "action": "error",
+            }
         return {"repo": str(repo_path), "status": "no_git", "action": "skipped"}
     if symlinked_path_component(hooks_dir, repo_path) is not None:
         return {
@@ -354,6 +363,8 @@ def main() -> int:
             handle.write(json.dumps(report, indent=2))
 
     print(json.dumps(report, indent=2))
+    if any(r.get("status") == "git_error" for r in results):
+        return 1
     return 0
 
 
