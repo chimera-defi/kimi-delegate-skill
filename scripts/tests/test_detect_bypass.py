@@ -1012,6 +1012,7 @@ def test_shell_lexing_and_protocol_tail_do_not_hide_raw_kimi(tmp_path: Path) -> 
         r"\pi-kimi-subagent fix the parser",
         "pi-kimi-sub\\\nagent fix the parser",
         "A1=1 pi-kimi-subagent fix the parser",
+        "A1='x y' pi-kimi-subagent fix the parser",
         "pi --model k2p6 --provider kimi-coding --print hi",
         "pi 2>/dev/null --model k2p6 --provider kimi-coding --print hi",
         "pi-kimi-subagent fix the parser; echo --session abc",
