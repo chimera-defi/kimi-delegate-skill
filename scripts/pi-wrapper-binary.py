@@ -65,6 +65,73 @@ def _cmdline_tokens(pid: int) -> list[str]:
     return [part.decode("utf-8", errors="ignore") for part in raw.split(b"\x00") if part]
 
 
+def _skill_roots() -> list[Path]:
+    """Skill install roots whose launchers may prove a delegation-chain ancestor.
+
+    Path mimicry must not count: an attacker-planted .../scripts/delegate.py
+    anywhere on disk would otherwise satisfy the old endswith() check, so a
+    token only proves the chain when its realpath sits inside one of these
+    roots (or the installed kimi-delegate wrapper path itself).
+    """
+    roots: list[Path] = []
+    try:
+        here = Path(__file__).resolve()
+        if here.parent.name == "scripts":
+            roots.append(here.parent.parent.resolve())
+    except OSError:
+        pass
+    home = Path.home()
+    for rel in (
+        ".agents/skills/kimi-delegate",
+        ".openclaw/skills/kimi-delegate",
+        ".codex/skills/kimi-delegate",
+    ):
+        try:
+            roots.append((home / rel).resolve())
+        except OSError:
+            pass
+    codex_home = os.environ.get("CODEX_HOME", "")
+    if codex_home:
+        try:
+            candidate = Path(codex_home).resolve()
+            default_codex = (home / ".codex").resolve()
+            under_home = str(candidate) == str(default_codex) or str(
+                candidate
+            ).startswith(str(default_codex) + os.sep)
+            in_tmp = any(
+                str(candidate).startswith(tmp) for tmp in ("/tmp", "/var/tmp", "/dev/shm")
+            )
+            if (under_home or str(candidate).startswith("/root")) and not in_tmp:
+                roots.append(candidate / "skills" / "kimi-delegate")
+        except OSError:
+            pass
+    return roots
+
+
+def _launcher_token_ok(token: str) -> bool:
+    try:
+        real = os.path.realpath(token)
+    except OSError:
+        return False
+    for launcher in _LAUNCHER_TOKENS:
+        if not real.endswith(launcher):
+            continue
+        for root in _skill_roots():
+            try:
+                Path(real).relative_to(root)
+                return True
+            except ValueError:
+                continue
+    if real.endswith("/kimi-delegate"):
+        wrapper_path = (Path.home() / ".local" / "bin" / "kimi-delegate").resolve()
+        try:
+            Path(real).samefile(wrapper_path)
+            return True
+        except OSError:
+            return False
+    return False
+
+
 def _ancestor_is_skill_launcher(pid: int) -> bool:
     """True when pid's command line invokes this skill's own launchers.
 
@@ -78,7 +145,7 @@ def _ancestor_is_skill_launcher(pid: int) -> bool:
     if not tokens:
         return False
     for token in tokens:
-        if _is_launcher_token(token):
+        if _launcher_token_ok(token):
             return True
     return False
 

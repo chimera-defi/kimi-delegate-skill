@@ -80,6 +80,41 @@ __kd_detect_repo_scale() {
 # Run scale detection on shell startup and after every cd
 __kd_detect_repo_scale
 
+__kd_launcher_ok() {
+    # True when one cmdline token is a skill launcher inside a real skill root
+    # (or the installed kimi-delegate wrapper itself). Path mimicry elsewhere
+    # on disk must not count, so tokens are realpath-checked against the roots.
+    local tok real root root_real
+    local roots=("$HOME/.agents/skills/kimi-delegate" "$HOME/.openclaw/skills/kimi-delegate" "$HOME/.codex/skills/kimi-delegate")
+    local shim_root
+    shim_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd)" || shim_root=""
+    if [[ -n "$shim_root" && -f "$shim_root/scripts/delegate.py" ]]; then
+        roots+=("$shim_root")
+    fi
+    for tok in "$@"; do
+        real="$(readlink -f -- "$tok" 2>/dev/null)" || continue
+        [[ -z "$real" ]] && continue
+        if [[ -n "${CODEX_HOME:-}" ]]; then
+            local ch
+            ch="$(readlink -f -- "${CODEX_HOME}" 2>/dev/null)" || ch=""
+            if [[ -n "$ch" && ( "$ch" == "$HOME/.codex" || "$ch" == "$HOME/.codex"/* ) ]]; then
+                roots+=("$ch/skills/kimi-delegate")
+            fi
+        fi
+        for root in "${roots[@]}"; do
+            root_real="$(readlink -f -- "$root" 2>/dev/null)" || continue
+            [[ "$real" == "$root_real"/* ]] || continue
+            case "$real" in
+                */scripts/delegate.py|*/scripts/fallback.py|*/scripts/env_check.py) return 0 ;;
+            esac
+        done
+        if [[ "$real" == "$HOME/.local/bin/kimi-delegate" ]]; then
+            return 0
+        fi
+    done
+    return 1
+}
+
 __kd_recursion_ok() {
     # True when an ancestor process actually runs the skill launcher; the
     # KIMI_DELEGATE_ACTIVE env alone is caller-controlled and forging it
@@ -89,11 +124,9 @@ __kd_recursion_ok() {
         cmdline="$(tr '\0' '\n' < "/proc/$pid/cmdline" 2>/dev/null)"
         while IFS= read -r tok; do
             [[ -z "$tok" ]] && continue
-            case "$tok" in
-                scripts/delegate.py|scripts/fallback.py|scripts/env_check.py|kimi-delegate|*/scripts/delegate.py|*/scripts/fallback.py|*/scripts/env_check.py|*/kimi-delegate)
-                    return 0
-                    ;;
-            esac
+            if __kd_launcher_ok "$tok"; then
+                return 0
+            fi
         done <<< "$cmdline"
         ppid="$(awk '/^PPid:/{print $2}' "/proc/$pid/status" 2>/dev/null)"
         if [[ -z "$ppid" || "$ppid" == "0" ]]; then
