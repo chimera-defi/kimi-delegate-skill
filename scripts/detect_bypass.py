@@ -67,7 +67,7 @@ _WRAP_START = (
     r"(?>\s+(?:-[uCPS]\s+[^\s;&|()]+|-[A-Za-z]*[uCPS]\s+[^\s;&|()]+|--(?:unset|chdir|split-string|block-signal|default-signal|ignore-signal)(?:=[^\s;&|()]*|\s+(?!(?:[^\s;&|()\"']*/)?(?:pi-kimi-subagent|pi)\b)[^\s;&|()]+)?|-[^\s;&|()]+|" + _ASSIGNMENT + r")){0,4}\s+"
     r"|(?:[^\s;&|()\"']*/)?(?:nice|nohup|setsid|stdbuf|ionice)"
     r"(?>\s+(?:-[^\s;&|()]+|" + _ASSIGNMENT + r"|[0-9][0-9.]*[sm]?)){0,4}\s+"
-    r"|(?:[^\s;&|()\"']*/)?xargs(?>\s+(?:[^\s;&|()\"']*/)?(?:sudo|env|nice|nohup|setsid|stdbuf|ionice|xargs|timeout|taskset)\b|\s+-[^\s;&|()]+|\s+" + _ASSIGNMENT + r"){0,4}\s+"
+    r"|(?:[^\s;&|()\"']*/)?xargs(?>\s+(?:[^\s;&|()\"']*/)?(?:sudo|env|nice|nohup|setsid|stdbuf|ionice|xargs|timeout|taskset)\b|\s+-[^\s;&|()]+(?:[=][^\s;&|()]+|\s+(?!-)(?!(?:[^\s;&|()\"']*/)?(?:pi-kimi-subagent\b|pi(?=\s+--provider)))[^\s;&|()]+)?|\s+" + _ASSIGNMENT + r"){0,4}\s+"
     r"|" + _TIMEOUT_PREFIX + r"|" + _TASKSET_PREFIX
     + r"|(?:eval|exec(?:\s+-[A-Za-z]+(?:\s+[^\s;&|()]+)?)*|command(?:\s+(?!-v\b|-V\b)-[A-Za-z]+(?:\s+[^\s;&|()]+)?)*)\s+"
     + r"|(?:time|!|then|do|else|elif|if|while|until|\{)\s+"
