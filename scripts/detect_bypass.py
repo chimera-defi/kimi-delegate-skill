@@ -1003,6 +1003,73 @@ def _next_env_token(text: str, pos: int) -> tuple[int, int, str] | None:
 def _env_token_word(raw: str) -> str:
     words = _shell_words(raw)
     return words[0] if words else ""
+_SHELL_INTERPRETERS = {"bash", "sh", "zsh", "dash", "ksh"}
+
+
+def _prev_chain_index(text: str, pos: int) -> int:
+    spans = _quoted_spans(text[:pos])
+    for i in range(pos - 1, -1, -1):
+        if text[i] in ";&|\n" and not any(a <= i < b for a, b in spans):
+            return i
+    return -1
+
+
+def _is_shell_command(words: list[str]) -> bool:
+    if not words:
+        return False
+    name = words[0].lower().rsplit("/", 1)[-1]
+    if name == "busybox" and len(words) > 1:
+        name = words[1].lower().rsplit("/", 1)[-1]
+    return name in _SHELL_INTERPRETERS
+
+
+def _producer_stdin_text(seg: str) -> str | None:
+    words = _shell_words(seg.lstrip())
+    if not words:
+        return None
+    cmd = words[0].lower().rsplit("/", 1)[-1]
+    if cmd not in ("echo", "printf"):
+        return None
+    args = words[1:]
+    if cmd == "echo":
+        while args and args[0] in ("-n", "-e", "-E"):
+            args = args[1:]
+        return " ".join(args) if args else None
+    if not args:
+        return None
+    rest = " ".join(args[1:])
+    return args[0] + (" ; " + rest if rest else "")
+
+
+def unwrap_pipe_shell(text: str) -> str:
+    """Lift commands piped into a shell interpreter from echo/printf producers."""
+    for _ in range(5):
+        spans = _quoted_spans(text)
+        replaced = False
+        for pos, ch in enumerate(text):
+            if ch != "|" or any(a <= pos < b for a, b in spans):
+                continue
+            if (pos + 1 < len(text) and text[pos + 1] == "|") or (
+                pos > 0 and text[pos - 1] == "|"
+            ):
+                continue
+            right_start = pos + 1
+            tail = text[right_start:]
+            idx = _chain_outside_quotes(tail)
+            right_end = right_start + (idx if idx >= 0 else len(tail))
+            right_words = _canonical_command_words(text[right_start:right_end])
+            if not _is_shell_command(right_words):
+                continue
+            left_start = _prev_chain_index(text, pos) + 1
+            inner = _producer_stdin_text(text[left_start:pos])
+            if inner is None:
+                continue
+            text = text[:left_start] + " " + inner + " " + text[right_end:]
+            replaced = True
+            break
+        if not replaced:
+            return text
+    return text
 
 
 def unwrap_env_script(text: str) -> str:
@@ -1246,8 +1313,12 @@ def kimi_invocation(text: str) -> bool:
     """True when a raw Kimi subagent is actually invoked, outside inert quotes."""
     unwrapped = text
     for _ in range(3):
-        unwrapped = unwrap_interpreter_exec(
-            unwrap_python_exec(unwrap_herestring(unwrap_procsub(unwrap_shell_c(unwrapped))))
+        unwrapped = unwrap_pipe_shell(
+            unwrap_interpreter_exec(
+                unwrap_python_exec(
+                    unwrap_herestring(unwrap_procsub(unwrap_shell_c(unwrapped)))
+                )
+            )
         )
         unwrapped = unwrap_env_script(unwrapped)
     t = _normalize_chain_operators(unwrapped)

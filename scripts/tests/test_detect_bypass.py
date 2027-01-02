@@ -1360,3 +1360,12 @@ def test_xargs_option_arguments_do_not_hide_kimi(command: str) -> None:
     root = Path(__file__).resolve().parents[2]
     mod = load_module(root / "scripts" / "detect_bypass.py")
     assert mod.kimi_invocation(command)
+
+
+def test_detects_kimi_piped_into_shell() -> None:
+    root = Path(__file__).resolve().parents[2]
+    mod = load_module(root / "scripts" / "detect_bypass.py")
+
+    assert mod.kimi_invocation("echo 'pi-kimi-subagent fix bug' | sh")
+    assert mod.kimi_invocation("printf '%s\\n' 'pi --provider kimi-coding fix' | bash")
+    assert not mod.kimi_invocation("echo 'pi-kimi-subagent fix' | tee log.txt")
