@@ -41,10 +41,19 @@ VALUE_FLAGS = {
 
 _SKILL_ROOT = Path(__file__).resolve().parents[1]
 _LAUNCHER_TOKENS = (
-    "/scripts/delegate.py",
-    "/scripts/fallback.py",
-    "/scripts/env_check.py",
+    "scripts/delegate.py",
+    "scripts/fallback.py",
+    "scripts/env_check.py",
 )
+
+
+def _is_launcher_token(token: str) -> bool:
+    if token == "kimi-delegate" or token.endswith("/kimi-delegate"):
+        return True
+    return any(
+        token == launcher or token.endswith("/" + launcher)
+        for launcher in _LAUNCHER_TOKENS
+    )
 
 
 def _cmdline_tokens(pid: int) -> list[str]:
@@ -69,9 +78,7 @@ def _ancestor_is_skill_launcher(pid: int) -> bool:
     if not tokens:
         return False
     for token in tokens:
-        if any(token.endswith(launcher) for launcher in _LAUNCHER_TOKENS):
-            return True
-        if token.endswith("/kimi-delegate"):
+        if _is_launcher_token(token):
             return True
     return False
 
