@@ -971,6 +971,21 @@ def test_kimi_after_shell_compound_keyword_is_detected(command: str) -> None:
     assert not mod.is_false_positive_command(command)
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        "coproc pi-kimi-subagent --task x",
+        "coproc X pi-kimi-subagent --task x",
+        "coproc bash -c 'pi-kimi-subagent --task x'",
+    ],
+)
+def test_coproc_wrapped_kimi_is_detected(command: str) -> None:
+    root = Path(__file__).resolve().parents[2]
+    mod = load_module(root / "scripts" / "detect_bypass.py")
+    assert mod.kimi_invocation(command)
+    assert not mod.is_false_positive_command(command)
+
+
 def test_absolute_path_kimi_invocations_are_detected(tmp_path: Path) -> None:
     root = Path(__file__).resolve().parents[2]
     mod = load_module(root / "scripts" / "detect_bypass.py")

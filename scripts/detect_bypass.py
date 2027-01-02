@@ -81,6 +81,7 @@ _WRAP_START = (
     r"|(?:[^\s;&|()\"']*/)?(?:nice|nohup|setsid|stdbuf|ionice)"
     r"(?>\s+(?:-[^\s;&|()]+|" + _ASSIGNMENT + r"|[0-9][0-9.]*[sm]?))*\s+"
     r"|(?:[^\s;&|()\"']*/)?xargs(?>\s+(?:[^\s;&|()\"']*/)?(?:sudo|env|nice|nohup|setsid|stdbuf|ionice|xargs|timeout|taskset)\b|\s+-(?-i:(?:[^\s;&|()]*[aAdEIJLnPs]))\s+(?!-)(?!(?:[^\s;&|()\"']*/)?(?:pi-kimi-subagent\b|pi(?=\s+--provider)))[^\s;&|()]+|\s+--(?:arg-file|delimiter|replace|max-lines|max-args|max-procs|max-chars|process-slot-var)(?:\s+(?!-)(?!(?:[^\s;&|()\"']*/)?(?:pi-kimi-subagent\b|pi(?=\s+--provider)))[^\s;&|()]+)?|\s+-[^\s;&|()]+(?:[=][^\s;&|()]+)?|\s+" + _ASSIGNMENT + r")*\s+"
+    r"|(?:[^\s;&|()\"']*/)?coproc(?>\s+(?:-[^\s;&|()]+|" + _ASSIGNMENT + r"|[^\s;&|()]+)){0,4}\s+"
     r"|" + _TIMEOUT_PREFIX + r"|" + _TASKSET_PREFIX
     + r"|(?:eval|exec(?:\s+-[A-Za-z]+(?:\s+[^\s;&|()]+)?)*|command(?:\s+(?!-v\b|-V\b)-[A-Za-z]+(?:\s+[^\s;&|()]+)?)*)\s+"
     + r"|(?:time|!|then|do|else|elif|if|while|until|\{)\s+"
@@ -586,7 +587,7 @@ def _is_help_probe(seg: str) -> bool:
             r"(?:" + _BIN + r"sudo(?:\s+-\S+(?:\s+" + not_bin + r"\S+)?)*\s+"
             r"|(?:eval|exec(?:\s+-[A-Za-z]+)*|command(?:\s+-[A-Za-z]+)*)\s+"
             r"|(?:time|!|then|do|else|elif|if|while|until|\{)\s+"
-            r"|" + _BIN + r"(?:env|nice|nohup|setsid|stdbuf|ionice|xargs)(?:\s+" + not_bin + r"\S+){0,3}\s+"
+            r"|" + _BIN + r"(?:env|nice|nohup|setsid|stdbuf|ionice|xargs|coproc)(?:\s+" + not_bin + r"\S+){0,3}\s+"
             r"|" + _BIN + r"timeout(?:\s+(?:-\S+(?:\s+" + not_bin + r"\S+)?|[0-9][0-9.]*[sm]?))*\s+"
             r"|" + _BIN + r"taskset(?:\s+(?:-\S+(?:\s+" + not_bin + r"\S+)?|" + not_bin + r"[^\s;&|()]+))*\s+"
             r"|" + _ASSIGNMENT + r"\s+)+",
@@ -650,7 +651,7 @@ def _chain_outside_quotes(s: str) -> int:
 
 _SHELL_C_RE = re.compile(
     r"(?P<prefix>^|&&\s*|\|\|\s*|;\s*|\|\s*|\n\s*)"
-    r"(?:(?:sudo|env|exec|eval|timeout|nice|nohup|setsid|stdbuf|ionice|taskset|xargs)\s+(?:-[^\s;&|()]+(?:\s+[^\s;&|()]+)?|[0-9][0-9.]*[sm]?(?:\s+[0-9][0-9.]*[sm]?)?)*\s*|command(?:\s+(?!-v\b|-V\b)-[A-Za-z]+)*(?!\s+-[vV]\b)\s+)*"
+    r"(?:(?:sudo|env|exec|eval|timeout|nice|nohup|setsid|stdbuf|ionice|taskset|xargs|coproc)\s+(?:-[^\s;&|()]+(?:\s+[^\s;&|()]+)?|[0-9][0-9.]*[sm]?(?:\s+[0-9][0-9.]*[sm]?)?)*\s*|command(?:\s+(?!-v\b|-V\b)-[A-Za-z]+)*(?!\s+-[vV]\b)\s+)*"
     r"(?:" + _ASSIGNMENT + r"\s+)*"
     r"(?:(?:[^\s;&|()]*/)?(?:bash|sh|zsh|dash|ksh)\s+"
     r"(?:-[A-Za-z]+\s+)*(?:-[A-Za-z]*c[A-Za-z]*|--command)\s+"
@@ -731,7 +732,7 @@ def _python_string_spans(body: str) -> list[tuple[int, int]]:
 
 
 _CMD_WRAP_PREFIX = (
-    r"(?:(?:sudo|env|exec|eval|timeout|nice|nohup|setsid|stdbuf|ionice|taskset|xargs)\s+"
+    r"(?:(?:sudo|env|exec|eval|timeout|nice|nohup|setsid|stdbuf|ionice|taskset|xargs|coproc)\s+"
     r"(?:-[^\s;&|()]+(?:\s+[^\s;&|()]+)?|[0-9][0-9.]*[sm]?(?:\s+[0-9][0-9.]*[sm]?)?)*\s*"
     r"|command(?:\s+(?!-v\b|-V\b)-[A-Za-z]+)*(?!\s+-[vV]\b)\s+"
     r"|(?:time|!)\s+)*"
