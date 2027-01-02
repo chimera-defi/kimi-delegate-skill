@@ -108,7 +108,9 @@ __kd_launcher_ok() {
                 */scripts/delegate.py|*/scripts/fallback.py|*/scripts/env_check.py) return 0 ;;
             esac
         done
-        if [[ "$real" == "$HOME/.local/bin/kimi-delegate" ]]; then
+        local wrapper_real
+        wrapper_real="$(readlink -f -- "$HOME/.local/bin/kimi-delegate" 2>/dev/null)" || wrapper_real=""
+        if [[ -n "$wrapper_real" && "$real" == "$wrapper_real" ]]; then
             return 0
         fi
     done

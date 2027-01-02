@@ -150,15 +150,7 @@ def _ancestor_is_skill_launcher(pid: int) -> bool:
     return False
 
 
-def is_inside_delegate() -> bool:
-    """Detect if we're being called from within kimi-delegate (avoid recursion).
-
-    Requires both the marker env and a launcher ancestor: the env alone is
-    caller-controlled and forging it forwarded raw Kimi calls past the
-    wrapper.
-    """
-    if not os.environ.get("KIMI_DELEGATE_ACTIVE"):
-        return False
+def _has_skill_launcher_ancestor() -> bool:
     try:
         ppid = os.getppid()
         if _ancestor_is_skill_launcher(ppid):
@@ -171,6 +163,18 @@ def is_inside_delegate() -> bool:
     except Exception:
         pass
     return False
+
+
+def is_inside_delegate() -> bool:
+    """Detect if we're being called from within kimi-delegate (avoid recursion).
+
+    Requires both the marker env and a launcher ancestor: the env alone is
+    caller-controlled and forging it forwarded raw Kimi calls past the
+    wrapper.
+    """
+    if not os.environ.get("KIMI_DELEGATE_ACTIVE"):
+        return False
+    return _has_skill_launcher_ancestor()
 
 
 def find_real_pi() -> str:
@@ -329,7 +333,7 @@ args = sys.argv[1:]
 # something is wrong with env-var propagation. Forward to real binary to
 # prevent an infinite exec loop.
 _depth = _delegate_depth()
-if _depth >= 2 and is_inside_delegate():
+if _depth >= 2 and _has_skill_launcher_ancestor():
     sys.stderr.write(
         f"[kimi-delegate] Recursion depth exceeded ({_depth}); forwarding to real binary.\n"
         "  Hint: KIMI_DELEGATE_ACTIVE was lost across a subprocess boundary.\n"
