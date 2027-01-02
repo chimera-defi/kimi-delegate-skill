@@ -73,6 +73,21 @@ _ENV_OPT = (
     r"|--(?:ignore-environment|null|list-signal-handling|debug))"
 )
 _ENV_ASSIGN = r"(?:" + _ASSIGNMENT + r"|(?!--)(?:" + _SH_WORD_PIECE + r")*=(?:" + _SH_WORD_PIECE + r")*)"
+_COPROC_NON_NAME_COMMANDS = (
+    "grep", "egrep", "fgrep", "rg", "cat", "echo", "printf", "sed", "awk",
+    "ls", "find", "tee", "head", "tail", "wc", "sort", "uniq", "cut", "tr",
+    "file", "stat", "ps", "kill", "curl", "wget", "git", "make", "python",
+    "python3", "node", "perl", "ruby", "go", "cargo", "npm", "sh", "bash",
+    "zsh", "dash", "ksh", "env", "sudo", "nice", "timeout", "taskset",
+    "xargs", "command", "exec", "eval", "true", "false", "sleep", "test",
+    "read", "cd", "pwd", "touch", "mkdir", "rm", "cp", "mv", "ln", "chmod",
+    "chown", "tar", "gzip", "unzip", "diff", "patch", "which", "whereis",
+    "type", "strings", "od", "hexdump", "jq", "yq", "pi", "pi-kimi-subagent",
+)
+_COPROC_NAME = (
+    r"(?!(?:" + "|".join(_COPROC_NON_NAME_COMMANDS) + r")\b)"
+    r"[A-Za-z_][A-Za-z0-9_]*"
+)
 _WRAP_START = (
     r"(?:" + _SUDO_PREFIX +     r"|(?:[^\s;&|()\"']*/)?env"
     r"(?>\s+" + _ENV_OPT + r")*"
@@ -80,7 +95,8 @@ _WRAP_START = (
     r"(?:\s+" + _ENV_ASSIGN + r")*\s+"
     r"|(?:[^\s;&|()\"']*/)?(?:nice|nohup|setsid|stdbuf|ionice)"
     r"(?>\s+(?:-[^\s;&|()]+|" + _ASSIGNMENT + r"|[0-9][0-9.]*[sm]?))*\s+"
-    r"|(?:[^\s;&|()\"']*/)?xargs(?>\s+(?:[^\s;&|()\"']*/)?(?:sudo|env|nice|nohup|setsid|stdbuf|ionice|xargs|timeout|taskset)\b|\s+-[^\s;&|()]+|\s+" + _ASSIGNMENT + r")*\s+"
+    r"|(?:[^\s;&|()\"']*/)?xargs(?>\s+(?:[^\s;&|()\"']*/)?(?:sudo|env|nice|nohup|setsid|stdbuf|ionice|xargs|timeout|taskset)\b|\s+-[^\s;&|()]+(?:[=][^\s;&|()]+|\s+(?!-)(?!(?:[^\s;&|()\"']*/)?(?:pi-kimi-subagent\b|pi(?=\s+--provider)))[^\s;&|()]+)?|\s+-(?-i:(?:[^\s;&|()]*[aAdEIJLnPs]))\s+(?!-)(?!(?:[^\s;&|()\"']*/)?(?:pi-kimi-subagent\b|pi(?=\s+--provider)))[^\s;&|()]+|\s+--(?:arg-file|delimiter|replace|max-lines|max-args|max-procs|max-chars|process-slot-var)(?:=(?:[^\s;&|()]+)?|\s+(?!-)(?!(?:[^\s;&|()\"']*/)?(?:pi-kimi-subagent\b|pi(?=\s+--provider)))[^\s;&|()]+)?|\s+" + _ASSIGNMENT + r")*\s+"
+    r"|(?:[^\s;&|()\"']*/)?coproc(?:\s+(?:-[^\s;&|()]+|" + _ASSIGNMENT + r"|" + _COPROC_NAME + r"))?\s+"
     r"|" + _TIMEOUT_PREFIX + r"|" + _TASKSET_PREFIX
     + r"|(?:eval|exec(?:\s+-[A-Za-z]+(?:\s+[^\s;&|()]+)?)*|command(?:\s+(?!-v\b|-V\b)-[A-Za-z]+(?:\s+[^\s;&|()]+)?)*)\s+"
     + r"|(?:time|!|then|do|else|elif|if|while|until|\{)\s+"
@@ -586,7 +602,7 @@ def _is_help_probe(seg: str) -> bool:
             r"(?:" + _BIN + r"sudo(?:\s+-\S+(?:\s+" + not_bin + r"\S+)?)*\s+"
             r"|(?:eval|exec(?:\s+-[A-Za-z]+)*|command(?:\s+-[A-Za-z]+)*)\s+"
             r"|(?:time|!|then|do|else|elif|if|while|until|\{)\s+"
-            r"|" + _BIN + r"(?:env|nice|nohup|setsid|stdbuf|ionice|xargs)(?:\s+" + not_bin + r"\S+){0,3}\s+"
+            r"|" + _BIN + r"(?:env|nice|nohup|setsid|stdbuf|ionice|xargs|coproc)(?:\s+" + not_bin + r"\S+){0,3}\s+"
             r"|" + _BIN + r"timeout(?:\s+(?:-\S+(?:\s+" + not_bin + r"\S+)?|[0-9][0-9.]*[sm]?))*\s+"
             r"|" + _BIN + r"taskset(?:\s+(?:-\S+(?:\s+" + not_bin + r"\S+)?|" + not_bin + r"[^\s;&|()]+))*\s+"
             r"|" + _ASSIGNMENT + r"\s+)+",
@@ -650,7 +666,7 @@ def _chain_outside_quotes(s: str) -> int:
 
 _SHELL_C_RE = re.compile(
     r"(?P<prefix>^|&&\s*|\|\|\s*|;\s*|\|\s*|\n\s*)"
-    r"(?:(?:sudo|env|exec|eval|timeout|nice|nohup|setsid|stdbuf|ionice|taskset|xargs)\s+(?:-[^\s;&|()]+(?:\s+[^\s;&|()]+)?|[0-9][0-9.]*[sm]?(?:\s+[0-9][0-9.]*[sm]?)?)*\s*|command(?:\s+(?!-v\b|-V\b)-[A-Za-z]+)*(?!\s+-[vV]\b)\s+)*"
+    r"(?:(?:sudo|env|exec|eval|timeout|nice|nohup|setsid|stdbuf|ionice|taskset|xargs)\s+(?:-[^\s;&|()]+(?:\s+[^\s;&|()]+)?|[0-9][0-9.]*[sm]?(?:\s+[0-9][0-9.]*[sm]?)?)*\s*|coproc(?>\s+(?:-[^\s;&|()]+|[^\s;&|()\"']+)){0,4}\s+|command(?:\s+(?!-v\b|-V\b)-[A-Za-z]+)*(?!\s+-[vV]\b)\s+)*"
     r"(?:" + _ASSIGNMENT + r"\s+)*"
     r"(?:(?:[^\s;&|()]*/)?(?:bash|sh|zsh|dash|ksh)\s+"
     r"(?:-[A-Za-z]+\s+)*(?:-[A-Za-z]*c[A-Za-z]*|--command)\s+"
@@ -731,7 +747,7 @@ def _python_string_spans(body: str) -> list[tuple[int, int]]:
 
 
 _CMD_WRAP_PREFIX = (
-    r"(?:(?:sudo|env|exec|eval|timeout|nice|nohup|setsid|stdbuf|ionice|taskset|xargs)\s+"
+    r"(?:(?:sudo|env|exec|eval|timeout|nice|nohup|setsid|stdbuf|ionice|taskset|xargs|coproc)\s+"
     r"(?:-[^\s;&|()]+(?:\s+[^\s;&|()]+)?|[0-9][0-9.]*[sm]?(?:\s+[0-9][0-9.]*[sm]?)?)*\s*"
     r"|command(?:\s+(?!-v\b|-V\b)-[A-Za-z]+)*(?!\s+-[vV]\b)\s+"
     r"|(?:time|!)\s+)*"
@@ -1002,6 +1018,255 @@ def _next_env_token(text: str, pos: int) -> tuple[int, int, str] | None:
 def _env_token_word(raw: str) -> str:
     words = _shell_words(raw)
     return words[0] if words else ""
+_SHELL_INTERPRETERS = {"bash", "sh", "zsh", "dash", "ksh"}
+
+
+def _prev_chain_index(text: str, pos: int) -> int:
+    spans = _quoted_spans(text[:pos])
+    for i in range(pos - 1, -1, -1):
+        if text[i] in ";&|\n" and not any(a <= i < b for a, b in spans):
+            return i
+    return -1
+
+
+def _is_shell_command(words: list[str]) -> bool:
+    if not words:
+        return False
+    name = words[0].lower().rsplit("/", 1)[-1]
+    if name == "busybox" and len(words) > 1:
+        name = words[1].lower().rsplit("/", 1)[-1]
+    return name in _SHELL_INTERPRETERS
+
+
+def _shell_reads_stdin(words: list[str]) -> bool:
+    """True when the shell invocation executes stdin rather than a script/-c."""
+    if not _is_shell_command(words):
+        return False
+    start = 2 if words[0].lower().rsplit("/", 1)[-1] == "busybox" else 1
+    args = words[start:]
+    stdin_flag = False
+    i = 0
+    while i < len(args):
+        word = args[i]
+        if word == "--":
+            if not stdin_flag and i + 1 < len(args):
+                return False
+            return True
+        if word == "-":
+            return True
+        if word.startswith("--"):
+            if word == "--command":
+                return False
+            if word in ("--rcfile", "--init-file"):
+                i += 2
+                continue
+            i += 1
+            continue
+        if word.startswith("-") and len(word) > 1:
+            chars = word[1:]
+            for j, ch in enumerate(chars):
+                if ch == "c":
+                    return False
+                if ch == "s":
+                    stdin_flag = True
+                if ch in "oO" and j + 1 == len(chars):
+                    i += 1
+                    break
+            i += 1
+            continue
+        if stdin_flag:
+            i += 1
+            continue
+        return False
+    return True
+
+
+def _printf_escape(text: str) -> str:
+    out: list[str] = []
+    i = 0
+    simple = {
+        "n": "\n", "t": "\t", "r": "\r", "a": "\a", "b": "\b",
+        "f": "\f", "v": "\v", "\\": "\\", '"': '"', "'": "'", "?": "?",
+    }
+    while i < len(text):
+        ch = text[i]
+        if ch != "\\" or i + 1 >= len(text):
+            out.append(ch)
+            i += 1
+            continue
+        nxt = text[i + 1]
+        if nxt in simple:
+            out.append(simple[nxt])
+            i += 2
+            continue
+        if nxt == "x":
+            j = i + 2
+            digits = ""
+            while j < len(text) and len(digits) < 2 and text[j] in "0123456789abcdefABCDEF":
+                digits += text[j]
+                j += 1
+            if digits:
+                out.append(chr(int(digits, 16)))
+                i = j
+                continue
+        if nxt in "01234567":
+            j = i + 1
+            digits = ""
+            while j < len(text) and len(digits) < 3 and text[j] in "01234567":
+                digits += text[j]
+                j += 1
+            out.append(chr(int(digits, 8)))
+            i = j
+            continue
+        out.append(nxt)
+        i += 2
+    return "".join(out)
+
+
+def _printf_stdin_text(args: list[str]) -> str | None:
+    fmt = args[0]
+    rest = args[1:]
+    out_parts: list[str] = []
+    arg_index = 0
+    for _ in range(64):
+        i = 0
+        had_conv = False
+        while i < len(fmt):
+            ch = fmt[i]
+            if ch == "\\":
+                decoded = _printf_escape(fmt[i : i + 2])
+                consumed = 2
+                if i + 1 < len(fmt) and fmt[i + 1] in "x01234567":
+                    j = i + 2
+                    limit = j + (2 if fmt[i + 1] == "x" else 2)
+                    while j < len(fmt) and j < limit and (
+                        fmt[j] in "0123456789abcdefABCDEF"
+                        if fmt[i + 1] == "x"
+                        else fmt[j] in "01234567"
+                    ):
+                        j += 1
+                    decoded = _printf_escape(fmt[i:j])
+                    consumed = j - i
+                out_parts.append(decoded)
+                i += consumed
+                continue
+            if ch != "%":
+                out_parts.append(ch)
+                i += 1
+                continue
+            if i + 1 < len(fmt) and fmt[i + 1] == "%":
+                out_parts.append("%")
+                i += 2
+                continue
+            j = i + 1
+            while j < len(fmt) and fmt[j] in "-+ #0":
+                j += 1
+            while j < len(fmt) and fmt[j].isdigit():
+                j += 1
+            if j < len(fmt) and fmt[j] == ".":
+                j += 1
+                while j < len(fmt) and fmt[j].isdigit():
+                    j += 1
+            if j >= len(fmt):
+                out_parts.append(fmt[i:])
+                break
+            conv = fmt[j]
+            had_conv = True
+            arg = rest[arg_index] if arg_index < len(rest) else ""
+            arg_index += 1
+            if conv in "diouxX":
+                out_parts.append(arg if arg else "0")
+            elif conv == "b":
+                out_parts.append(_printf_escape(arg))
+            elif conv == "c":
+                out_parts.append(arg[:1])
+            else:
+                out_parts.append(arg)
+            i = j + 1
+        if arg_index >= len(rest) or not had_conv:
+            break
+    result = "".join(out_parts)
+    return result if result else None
+
+
+def _producer_stdin_text(seg: str) -> str | None:
+    words = _shell_words(seg.lstrip())
+    if not words:
+        return None
+    cmd = words[0].lower().rsplit("/", 1)[-1]
+    if cmd not in ("echo", "printf"):
+        return None
+    args = words[1:]
+    if cmd == "echo":
+        while args and args[0] in ("-n", "-e", "-E"):
+            args = args[1:]
+        return " ".join(args) if args else None
+    if not args:
+        return None
+    return _printf_stdin_text(args)
+
+
+def _stdin_redirected_away(seg: str) -> bool:
+    i = 0
+    while i < len(seg):
+        match = _REDIRECT_RE.match(seg, i)
+        if not match:
+            i += 1
+            continue
+        op = match.group(0)
+        j = match.end()
+        fd = re.match(r"^(?:\d+|\{[A-Za-z_][A-Za-z0-9_]*\})?", op)
+        fdnum = fd.group(0) if fd else ""
+        op2 = re.sub(r"^(?:\d+|\{[A-Za-z_][A-Za-z0-9_]*\})?", "", op)
+        if op2 in ("<", "<&", "<>", "<<", "<<-") and fdnum in ("", "0"):
+            k = j
+            while k < len(seg) and seg[k] in " \t":
+                k += 1
+            if seg.startswith("<(", k) or (op2 == "<" and seg.startswith("(", k)):
+                i = j
+                continue
+            if op2 == "<&":
+                t = re.match(r"[^\s;&|()]+", seg[k:])
+                tn = t.group(0) if t else ""
+                if tn in ("0", ""):
+                    i = j
+                    continue
+            return True
+        i = j if j > i else i + 1
+    return False
+
+
+def unwrap_pipe_shell(text: str) -> str:
+    """Lift commands piped into a shell interpreter from echo/printf producers."""
+    for _ in range(5):
+        spans = _quoted_spans(text)
+        replaced = False
+        for pos, ch in enumerate(text):
+            if ch != "|" or any(a <= pos < b for a, b in spans):
+                continue
+            if (pos + 1 < len(text) and text[pos + 1] == "|") or (
+                pos > 0 and text[pos - 1] == "|"
+            ):
+                continue
+            right_start = pos + 1
+            tail = text[right_start:]
+            idx = _chain_outside_quotes(tail)
+            right_end = right_start + (idx if idx >= 0 else len(tail))
+            right_words = _canonical_command_words(text[right_start:right_end])
+            if _stdin_redirected_away(text[right_start:right_end]):
+                continue
+            if not _shell_reads_stdin(right_words):
+                continue
+            left_start = _prev_chain_index(text, pos) + 1
+            inner = _producer_stdin_text(text[left_start:pos])
+            if inner is None:
+                continue
+            text = text[:left_start] + " " + inner + " " + text[right_end:]
+            replaced = True
+            break
+        if not replaced:
+            return text
+    return text
 
 
 def unwrap_env_script(text: str) -> str:
@@ -1245,8 +1510,12 @@ def kimi_invocation(text: str) -> bool:
     """True when a raw Kimi subagent is actually invoked, outside inert quotes."""
     unwrapped = text
     for _ in range(3):
-        unwrapped = unwrap_interpreter_exec(
-            unwrap_python_exec(unwrap_herestring(unwrap_procsub(unwrap_shell_c(unwrapped))))
+        unwrapped = unwrap_pipe_shell(
+            unwrap_interpreter_exec(
+                unwrap_python_exec(
+                    unwrap_herestring(unwrap_procsub(unwrap_shell_c(unwrapped)))
+                )
+            )
         )
         unwrapped = unwrap_env_script(unwrapped)
     t = _normalize_chain_operators(unwrapped)

@@ -971,6 +971,21 @@ def test_kimi_after_shell_compound_keyword_is_detected(command: str) -> None:
     assert not mod.is_false_positive_command(command)
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        "coproc pi-kimi-subagent --task x",
+        "coproc X pi-kimi-subagent --task x",
+        "coproc bash -c 'pi-kimi-subagent --task x'",
+    ],
+)
+def test_coproc_wrapped_kimi_is_detected(command: str) -> None:
+    root = Path(__file__).resolve().parents[2]
+    mod = load_module(root / "scripts" / "detect_bypass.py")
+    assert mod.kimi_invocation(command)
+    assert not mod.is_false_positive_command(command)
+
+
 def test_absolute_path_kimi_invocations_are_detected(tmp_path: Path) -> None:
     root = Path(__file__).resolve().parents[2]
     mod = load_module(root / "scripts" / "detect_bypass.py")
@@ -1332,3 +1347,50 @@ def test_sudo_end_of_options_does_not_hide_kimi(tmp_path: Path) -> None:
         "\n".join(json.dumps(line) for line in lines) + "\n", encoding="utf-8"
     )
     assert [h["command"] for h in mod.parse_bypasses_claude(session)] == commands
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "echo fix | xargs -n 1 pi-kimi-subagent",
+        "echo fix | xargs -I {} pi --provider kimi-coding {}",
+    ],
+)
+def test_xargs_option_arguments_do_not_hide_kimi(command: str) -> None:
+    root = Path(__file__).resolve().parents[2]
+    mod = load_module(root / "scripts" / "detect_bypass.py")
+    assert mod.kimi_invocation(command)
+
+
+def test_detects_kimi_piped_into_shell() -> None:
+    root = Path(__file__).resolve().parents[2]
+    mod = load_module(root / "scripts" / "detect_bypass.py")
+
+    assert mod.kimi_invocation("echo 'pi-kimi-subagent fix bug' | sh")
+    assert mod.kimi_invocation("printf '%s\\n' 'pi --provider kimi-coding fix' | bash")
+    assert not mod.kimi_invocation("echo 'pi-kimi-subagent fix' | tee log.txt")
+
+
+def test_coproc_with_command_arguments_is_not_kimi_invocation() -> None:
+    root = Path(__file__).resolve().parents[2]
+    mod = load_module(root / "scripts" / "detect_bypass.py")
+
+    assert not mod.kimi_invocation("coproc grep pi-kimi-subagent README.md")
+    assert mod.kimi_invocation("coproc myproc pi-kimi-subagent --task x")
+
+
+def test_printf_format_substitution_is_not_kimi_invocation() -> None:
+    root = Path(__file__).resolve().parents[2]
+    mod = load_module(root / "scripts" / "detect_bypass.py")
+
+    assert not mod.kimi_invocation("printf 'echo %s\\n' 'pi-kimi-subagent' | sh")
+    assert mod.kimi_invocation("printf '%s\\n' 'pi-kimi-subagent' | sh")
+
+
+def test_shell_with_script_file_does_not_execute_stdin() -> None:
+    root = Path(__file__).resolve().parents[2]
+    mod = load_module(root / "scripts" / "detect_bypass.py")
+
+    assert not mod.kimi_invocation("echo 'pi-kimi-subagent' | bash /dev/null")
+    assert not mod.kimi_invocation("echo 'pi-kimi-subagent' | bash -c 'true'")
+    assert mod.kimi_invocation("echo 'pi-kimi-subagent' | bash -s")
