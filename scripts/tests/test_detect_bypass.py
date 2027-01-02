@@ -1054,17 +1054,75 @@ def test_env_option_with_argument_does_not_hide_kimi(tmp_path: Path) -> None:
     commands = [
         "env -u KIMI_API_KEY pi-kimi-subagent --task x",
         "env -C /tmp pi --provider kimi-coding fix",
+        "env -S 'pi-kimi-subagent fix'",
+        "env -S pi-kimi-subagent fix",
+        "env -S'pi-kimi-subagent fix'",
+        "env -Spi-kimi-subagent fix",
+        "env -S='echo pi-kimi-subagent fix'",
+        "env --split-string 'pi-kimi-subagent fix'",
+        "env --split-string=pi-kimi-subagent fix",
         "env -iS 'pi-kimi-subagent fix'",
         "env -iS pi-kimi-subagent fix",
+        "env -uS pi-kimi-subagent fix",
+        "env -S '' pi-kimi-subagent fix",
+        "env -S ' ' pi-kimi-subagent fix",
+        "env -iS '' pi-kimi-subagent fix",
+        "env -iS ' ' pi-kimi-subagent fix",
+        "env --split-string '' pi-kimi-subagent fix",
+        "env --split-string ' ' pi-kimi-subagent fix",
         "env --split-string= pi-kimi-subagent fix",
         "env -S= pi-kimi-subagent fix",
+        "env --split-string'' pi-kimi-subagent fix",
+        'env --split-string"" pi-kimi-subagent fix',
+        "env -S'' 'pi-kimi-subagent fix'",
+        "env -S '= pi-kimi-subagent fix'",
+        "env -S '=echo pi-kimi-subagent fix'",
+        "env -S '=x= pi-kimi-subagent fix'",
+        "env --split-string '= pi-kimi-subagent fix'",
+        "env --split-string '=echo pi-kimi-subagent fix'",
+        "env --split-string='pi-kimi-subagent fix'",
+        "env -S --split-string='pi-kimi-subagent fix'",
+        "env -S 'pi-kimi-subagent --help; pi-kimi-subagent fix'",
+        "env -S 'pi-kimi-subagent\\_fix'",
+        "env -S 'pi-kimi-subagent\\_--task\\_x'",
+        "env -S 'FOO=1\\_pi-kimi-subagent\\_fix'",
+        "env -S '\\_pi-kimi-subagent\\_fix\\_'",
+        "env -S 'pi-kimi-subagent\\c fix'",
+        "env -S 'pi-kimi-subagent\\c'",
     ]
     benign = [
         "env -u KIMI_API_KEY pi-kimi-subagent --help",
         "env -u KIMI_API_KEY echo hi",
+        "env -S 'pi-kimi-subagent --help'",
         "env -iS 'pi-kimi-subagent --help'",
+        "env -iS '' pi-kimi-subagent --help",
+        "env -iS ' ' pi-kimi-subagent --help",
+        "env --split-string= pi-kimi-subagent --help",
+        "env -S= pi-kimi-subagent --help",
         "env -S 'echo pi-kimi-subagent fix'",
         "env -S=pi-kimi-subagent fix",
+        "env -S='pi-kimi-subagent fix'",
+        "env -S '' echo hi",
+        "env -S ' ' echo hi",
+        "env --split-string= echo hi",
+        "env -S= echo hi",
+        "env -iS '' echo hi",
+        "env -iS ' ' echo hi",
+        "env -iS --/-/=/attached -- pi-kimi-subagent fix",
+        "env -S --/-/=/attached -- pi-kimi-subagent fix",
+        "env --split-string --/-/=/attached -- pi-kimi-subagent fix",
+        "env -- -S 'pi-kimi-subagent fix'",
+        "env -uS 'pi-kimi-subagent fix'",
+        "env -S 'A=1|pi-kimi-subagent fix'",
+        "env -S 'A=1&&pi-kimi-subagent fix'",
+        "env -S 'pi-kimi-subagent\\ fix'",
+        "env -S 'FOO=1 -i pi-kimi-subagent fix'",
+        "env -- -i pi-kimi-subagent fix",
+        "env -0S 'pi-kimi-subagent fix'",
+        "env --null -S 'pi-kimi-subagent fix'",
+        "env --split-string=pi-kimi-subagent --help",
+        "env --split-string='pi-kimi-subagent --help'",
+        "env -S 'pi-kimi-subagent' --help",
     ]
     lines = [
         {
@@ -1138,6 +1196,37 @@ def test_machine_protocol_does_not_hide_raw_call_behind_help_probe_chain(
         "\n".join(json.dumps(line) for line in lines) + "\n", encoding="utf-8"
     )
     assert [h["command"] for h in mod.parse_bypasses_claude(session)] == commands
+
+
+def test_ordinary_commands_with_blank_arguments_are_not_flagged(tmp_path: Path) -> None:
+    root = Path(__file__).resolve().parents[2]
+    mod = load_module(root / "scripts" / "detect_bypass.py")
+    session = tmp_path / "session.jsonl"
+    benign = [
+        "echo ''",
+        "echo ' '",
+        "echo '' ''",
+        "printf '%s' ''",
+        "true ''",
+        "env echo ''",
+        "env -S '' env echo hi",
+        "env -S ' ' true",
+    ]
+    lines = [
+        {
+            "timestamp": "2026-05-08T10:00:00Z",
+            "message": {
+                "content": [
+                    {"type": "tool_use", "name": "Bash", "input": {"command": cmd}}
+                ]
+            },
+        }
+        for cmd in benign
+    ]
+    session.write_text(
+        "\n".join(json.dumps(line) for line in lines) + "\n", encoding="utf-8"
+    )
+    assert mod.parse_bypasses_claude(session) == []
 
 
 def test_python_exec_helpers_with_tabs_tuple_args_and_interpreter_flags(

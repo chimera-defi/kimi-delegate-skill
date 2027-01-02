@@ -49,6 +49,7 @@ _SH_WORD_PIECE = (
     r"(?:\$\(%s\)|`[^`]*`|\\.|'[^']*'|\"(?:\\.|[^\"\\])*\"|[^\s;&|()\\'\"])" % _BAL
 )
 _ASSIGNMENT = r"[A-Za-z_][A-Za-z0-9_]*=(?:" + _SH_WORD_PIECE + r")*"
+_SHELL_ARG = r'"(?:\\.|[^"\\])*"|\'[^\']*\''
 _SUDO_PREFIX = (
     r"(?:[^\s;&|()\"']*/)?sudo(?>(?:\s+-u\s+[^\s;&|()]+|\s+--user(?:=[^\s;&|()]+|\s+[^\s;&|()]+)"
     r"|\s+--(?=\s)"
@@ -62,9 +63,21 @@ _TIMEOUT_PREFIX = (
 _TASKSET_PREFIX = (
     r"(?:[^\s;&|()\"']*/)?taskset\s+(?:-[^\s;&|()]+\s+(?:[^\s;&|()]+\s+)?)*[0-9][0-9.,-]*\s+"
 )
+_ENV_ARG = r"(?:" + _SHELL_ARG + r"|[^\s;&|()]+)"
+_ENV_OPT = (
+    r"(?:-[iv]*[uC](?:(?:" + _SH_WORD_PIECE + r")+|\s+(?!(?:[^\s;&|()\"']*/)?(?:pi-kimi-subagent|pi)\b)" + _ENV_ARG + r")"
+    r"|-[iv]*S(?:(?:" + _SH_WORD_PIECE + r")+|\s+(?!(?:[^\s;&|()\"']*/)?(?:pi-kimi-subagent|pi)\b)" + _ENV_ARG + r")"
+    r"|-[iv]+"
+    r"|--(?:unset|chdir|split-string)(?:=(?:" + _SH_WORD_PIECE + r")*|\s+(?!(?:[^\s;&|()\"']*/)?(?:pi-kimi-subagent|pi)\b)" + _ENV_ARG + r")"
+    r"|--(?:block-signal|default-signal|ignore-signal)(?:=(?:" + _SH_WORD_PIECE + r")*)?"
+    r"|--(?:ignore-environment|null|list-signal-handling|debug))"
+)
+_ENV_ASSIGN = r"(?:" + _ASSIGNMENT + r"|(?!--)(?:" + _SH_WORD_PIECE + r")*=(?:" + _SH_WORD_PIECE + r")*)"
 _WRAP_START = (
     r"(?:" + _SUDO_PREFIX +     r"|(?:[^\s;&|()\"']*/)?env"
-    r"(?>\s+(?:-[uCPS]\s+[^\s;&|()]+|-[A-Za-z]*[uCPS]\s+[^\s;&|()]+|--(?:unset|chdir|split-string|block-signal|default-signal|ignore-signal)(?:=[^\s;&|()]*|\s+(?!(?:[^\s;&|()\"']*/)?(?:pi-kimi-subagent|pi)\b)[^\s;&|()]+)?|-[^\s;&|()]+|" + _ASSIGNMENT + r"))*\s+"
+    r"(?>\s+" + _ENV_OPT + r")*"
+    r"(?:\s+--(?=\s))?"
+    r"(?:\s+" + _ENV_ASSIGN + r")*\s+"
     r"|(?:[^\s;&|()\"']*/)?(?:nice|nohup|setsid|stdbuf|ionice)"
     r"(?>\s+(?:-[^\s;&|()]+|" + _ASSIGNMENT + r"|[0-9][0-9.]*[sm]?))*\s+"
     r"|(?:[^\s;&|()\"']*/)?xargs(?>\s+(?:[^\s;&|()\"']*/)?(?:sudo|env|nice|nohup|setsid|stdbuf|ionice|xargs|timeout|taskset)\b|\s+-[^\s;&|()]+|\s+" + _ASSIGNMENT + r")*\s+"
@@ -504,9 +517,20 @@ def is_false_positive_command(command: str) -> bool:
                 chained.append(seg)
         if not chained:
             return True
-    if _is_help_probe(stripped):
+    env_unwrapped = stripped
+    for _ in range(3):
+        nxt = unwrap_env_script(unwrap_shell_c(env_unwrapped))
+        if nxt == env_unwrapped:
+            break
+        env_unwrapped = nxt
+    help_probe = (
+        _is_help_probe(env_unwrapped)
+        if env_unwrapped != stripped
+        else _is_help_probe(stripped)
+    )
+    if help_probe:
         # newlines, a single "&" and `sh -c` bodies also start new commands
-        text = _normalize_chain_operators(unwrap_shell_c(stripped))
+        text = _normalize_chain_operators(env_unwrapped)
         for seg in _split_chain_outside_quotes(text)[1:]:
             seg = seg.lstrip()
             if _is_help_probe(seg):
@@ -514,7 +538,7 @@ def is_false_positive_command(command: str) -> bool:
             if kimi_invocation(seg):
                 return False
         return True
-    text = _normalize_chain_operators(unwrap_shell_c(stripped))
+    text = _normalize_chain_operators(env_unwrapped)
     probe_only = True
     saw_kimi = False
     for seg in _split_chain_outside_quotes(text):
@@ -713,9 +737,6 @@ _CMD_WRAP_PREFIX = (
     r"|(?:time|!)\s+)*"
     r"(?:" + _ASSIGNMENT + r"\s+)*"
 )
-_SHELL_ARG = r'"(?:\\.|[^"\\])*"|\'[^\']*\''
-
-
 def unwrap_python_exec(text: str) -> str:
     """Pull command strings handed to exec helpers inside `python -c` bodies.
 
@@ -857,46 +878,240 @@ def unwrap_herestring(text: str) -> str:
     return text[: m.start()] + inner + text[m.end() :]
 
 
+def _split_env_script_words(script: str) -> list[str]:
+    """Split an env -S script into words the way env(1) does (no shell operators)."""
+    escapes = {
+        "t": "\t",
+        "n": "\n",
+        "v": "\v",
+        "f": "\f",
+        "r": "\r",
+        "\\": "\\",
+        "#": "#",
+        "$": "$",
+        '"': '"',
+        "'": "'",
+    }
+    words: list[str] = []
+    i = 0
+    n = len(script)
+    stopped = False
+    while i < n and not stopped:
+        while i < n and script[i].isspace():
+            i += 1
+        if i >= n:
+            break
+        chars: list[str] = []
+        quote = None
+        started = False
+        while i < n:
+            ch = script[i]
+            if quote:
+                if quote == '"' and ch == "\\":
+                    i += 1
+                    if i < n:
+                        esc = script[i]
+                        if esc != "\n":
+                            chars.append(
+                                " " if esc == "_" else escapes.get(esc, esc)
+                            )
+                        i += 1
+                    started = True
+                    continue
+                if ch == quote:
+                    quote = None
+                    i += 1
+                    continue
+                chars.append(ch)
+                i += 1
+                continue
+            if ch in ("'", '"'):
+                quote = ch
+                started = True
+                i += 1
+                continue
+            if ch == "\\":
+                i += 1
+                if i < n:
+                    esc = script[i]
+                    if esc == "_":
+                        i += 1
+                        break
+                    if esc == "c":
+                        i += 1
+                        stopped = True
+                        break
+                    started = True
+                    if esc != "\n":
+                        chars.append(escapes.get(esc, esc))
+                    i += 1
+                continue
+            if ch.isspace():
+                break
+            chars.append(ch)
+            started = True
+            i += 1
+        if started:
+            words.append("".join(chars))
+    return words
+
+
+def _strip_split_string_assignments(script: str) -> str:
+    """Render an env -S script as command text after leading assignments."""
+    words = _split_env_script_words(script)
+    stripped = False
+    while words and not words[0].startswith("-") and "=" in words[0]:
+        words.pop(0)
+        stripped = True
+    if stripped and words and words[0].startswith("-"):
+        # Options stop at the assignment, so this is a command name, not an option.
+        words[0] = "'" + words[0].replace("'", "'\\''") + "'"
+    return shlex.join(words)
+
+def _next_env_token(text: str, pos: int) -> tuple[int, int, str] | None:
+    n = len(text)
+    while pos < n and text[pos].isspace():
+        pos += 1
+    if pos >= n or text[pos] in ";&|()":
+        return None
+    start = pos
+    quote = None
+    while pos < n:
+        ch = text[pos]
+        if quote:
+            if quote == '"' and ch == "\\":
+                pos += 2
+                continue
+            if ch == quote:
+                quote = None
+            pos += 1
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+            pos += 1
+            continue
+        if ch == "\\":
+            pos += 2
+            continue
+        if ch.isspace() or ch in ";&|()":
+            break
+        pos += 1
+    return start, pos, text[start:pos]
+
+
+def _env_token_word(raw: str) -> str:
+    words = _shell_words(raw)
+    return words[0] if words else ""
+
+
 def unwrap_env_script(text: str) -> str:
     """Feed an `env -S/--split-string` script back as command text."""
-    pattern = re.compile(
-        r"(?:[^\s;&|()\"']*/)?env(?:\s+[^\s;&|()\"']+)*\s+"
-        r"(?:"
-        r"--split-string(?:=(?P<l_att>" + _SHELL_ARG + r"|[^\s;&|()]+)"
-        r"|\s+(?P<l_sep>" + _SHELL_ARG + r"|[^\s;&|()]+))"
-        r"|-[A-Za-z]*S(?:"
-        r"(?P<s_att>" + _SHELL_ARG + r"|[^\s;&|()=][^\s;&|()]*)"
-        r"|\s+(?P<s_sep>" + _SHELL_ARG + r"|[^\s;&|()]+))"
-        r")",
+    env_re = re.compile(
+        r"(?<![^\s;&|()\"'])(?:[^\s;&|()\"']*/)?env(?![A-Za-z0-9_.-])"
     )
     spans = _quoted_spans(text)
     pieces: list[str] = []
-    pos = 0
-    changed = False
-    for m in pattern.finditer(text):
-        if any(a <= m.start() < b for a, b in spans):
+    done = 0
+    for env_match in env_re.finditer(text):
+        if env_match.start() < done or any(a <= env_match.start() < b for a, b in spans):
             continue
-        arg = (
-            m.group("l_att")
-            or m.group("l_sep")
-            or m.group("s_att")
-            or m.group("s_sep")
-        )
-        if arg[:1] in ("'", '"'):
-            inner = arg[1:-1]
-            if arg[0] == '"':
-                inner = re.sub(r'\\(["\\])', r"\1", inner)
-        else:
-            inner = arg
-        pieces.append(text[pos : m.start()])
-        pieces.append(inner)
-        pos = m.end()
-        changed = True
-    if not changed:
+        pos = env_match.end()
+        found: tuple[str, int, int, str] | None = None
+        while True:
+            tok = _next_env_token(text, pos)
+            if tok is None:
+                break
+            start, end, raw = tok
+            word = _env_token_word(raw)
+            if not word or not word.startswith("-") or word == "-":
+                if word == "-":
+                    pos = end
+                    continue
+                break
+            if word.startswith("--"):
+                name, sep, value = word.partition("=")
+                if name == "--split-string":
+                    if sep:
+                        script = value
+                    else:
+                        nxt = _next_env_token(text, end)
+                        if nxt is None:
+                            break
+                        script = _env_token_word(nxt[2])
+                        end = nxt[1]
+                    found = (script, start, end, "")
+                    break
+                if name in ("--unset", "--chdir"):
+                    if not sep:
+                        nxt = _next_env_token(text, end)
+                        if nxt is None:
+                            break
+                        end = nxt[1]
+                    pos = end
+                    continue
+                if name in (
+                    "--ignore-environment",
+                    "--list-signal-handling",
+                    "--debug",
+                    "--block-signal",
+                    "--default-signal",
+                    "--ignore-signal",
+                ):
+                    pos = end
+                    continue
+                break
+            j = 1
+            flags = ""
+            matched_s = False
+            while j < len(word):
+                ch = word[j]
+                if ch in "iv":
+                    flags += ch
+                    j += 1
+                    continue
+                if ch in "uC":
+                    if j + 1 < len(word):
+                        j = len(word)
+                        break
+                    nxt = _next_env_token(text, end)
+                    if nxt is None:
+                        j = len(word)
+                        break
+                    end = nxt[1]
+                    j = len(word)
+                    break
+                if ch == "S":
+                    if j + 1 < len(word):
+                        script = word[j + 1 :]
+                    else:
+                        nxt = _next_env_token(text, end)
+                        if nxt is None:
+                            j = len(word)
+                            break
+                        script = _env_token_word(nxt[2])
+                        end = nxt[1]
+                    found = (script, start, end, flags)
+                    matched_s = True
+                    break
+                j = len(word)
+                break
+            if matched_s:
+                break
+            pos = end
+        if found is None:
+            continue
+        script, start, end, flags = found
+        inner = _strip_split_string_assignments(script)
+        pre = text[env_match.start() : start].rstrip()
+        if flags:
+            pre = pre + " -" + flags if pre else "-" + flags
+        pieces.append(text[done : env_match.start()])
+        pieces.append(pre + (" " + inner if inner else ""))
+        done = end
+    if not pieces:
         return text
-    pieces.append(text[pos:])
+    pieces.append(text[done:])
     return "".join(pieces)
-
 
 def unwrap_procsub(text: str) -> str:
     """Lift literals generated inside `<(...)` fed to a shell interpreter."""
