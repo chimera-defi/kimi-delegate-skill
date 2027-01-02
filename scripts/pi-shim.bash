@@ -89,9 +89,11 @@ __kd_recursion_ok() {
         cmdline="$(tr '\0' '\n' < "/proc/$pid/cmdline" 2>/dev/null)"
         while IFS= read -r tok; do
             [[ -z "$tok" ]] && continue
-            if [[ "$tok" == */scripts/delegate.py || "$tok" == */scripts/fallback.py || "$tok" == */scripts/env_check.py || "$tok" == */kimi-delegate ]]; then
-                return 0
-            fi
+            case "$tok" in
+                scripts/delegate.py|scripts/fallback.py|scripts/env_check.py|kimi-delegate|*/scripts/delegate.py|*/scripts/fallback.py|*/scripts/env_check.py|*/kimi-delegate)
+                    return 0
+                    ;;
+            esac
         done <<< "$cmdline"
         ppid="$(awk '/^PPid:/{print $2}' "/proc/$pid/status" 2>/dev/null)"
         if [[ -z "$ppid" || "$ppid" == "0" ]]; then
