@@ -728,7 +728,7 @@ def unwrap_python_exec(text: str) -> str:
     pattern = re.compile(
         r"(?P<prefix>^|&&\s*|\|\|\s*|;\s*|\|\s*|\n\s*)"
         + _CMD_WRAP_PREFIX
-        + r"(?:[^\s;&|()]*/)?python3?(?:\.\d+)?\s+(?:-[A-Za-z]+\s+)*-c\s+(" + _SHELL_ARG + r"|[^\s;&|()]+)"
+        + r"(?:[^\s;&|()]*/)?python3?(?:\.\d+)?\s+(?:-[WX]\s+[^\s;&|()]+\s+|-[A-Za-z]+\s+)*-[A-Za-z]*c[A-Za-z]*\s+(" + _SHELL_ARG + r"|[^\s;&|()]+)"
     )
     for m in pattern.finditer(text):
         if m.start() < pos:
@@ -801,7 +801,7 @@ def unwrap_python_exec(text: str) -> str:
             r"(?:os\.system|os\.popen|popen|subprocess\.(?:run|call|check_output|check_call|Popen|getoutput|getstatusoutput)"
             r"|os\.exec\w*|eval|exec|commands\.getoutput|\.system"
             + (r"|(?<![\w.])(?:" + bare_re + r")" if bare_re else "")
-            + r")\s*\(\s*(\[)?\s*(?:[rRbBuUfF]{1,2})?(['\"])(.*?)\2"
+            + r")\s*\(\s*([\[(])?\s*(?:[rRbBuUfF]{1,2})?(['\"])(.*?)\2"
         )
         lits: list[str] = []
         for lm in re.finditer(helper_re, body, re.DOTALL):
@@ -811,7 +811,8 @@ def unwrap_python_exec(text: str) -> str:
             quotes = [lm.group(2)]
             tail = body[lm.end() :]
             if lm.group(1):
-                strings = re.findall(r"(['\"])(.*?)\1", tail.split("]", 1)[0], re.DOTALL)
+                close = ")" if lm.group(1) == "(" else "]"
+                strings = re.findall(r"(['\"])(.*?)\1", tail.split(close, 1)[0], re.DOTALL)
                 lit = " ".join([lit] + [s for _, s in strings])
                 quotes += [q for q, _ in strings]
             else:

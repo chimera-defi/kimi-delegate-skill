@@ -1140,6 +1140,40 @@ def test_machine_protocol_does_not_hide_raw_call_behind_help_probe_chain(
     assert [h["command"] for h in mod.parse_bypasses_claude(session)] == commands
 
 
+def test_python_exec_helpers_with_tabs_tuple_args_and_interpreter_flags(
+    tmp_path: Path,
+) -> None:
+    root = Path(__file__).resolve().parents[2]
+    mod = load_module(root / "scripts" / "detect_bypass.py")
+    session = tmp_path / "session.jsonl"
+    commands = [
+        "python3 -c \"from os import system\tas\ts; s('pi-kimi-subagent fix')\"",
+        "python3 -uc \"from os import system; system('pi-kimi-subagent fix')\"",
+        "python3 -W ignore -c \"from os import system; system('pi-kimi-subagent fix')\"",
+        "python3 -c \"from subprocess import run; run(('pi-kimi-subagent', 'fix'))\"",
+    ]
+    benign = [
+        "python3 -c \"from os import system; print('pi-kimi-subagent fix')\"",
+        "python3 -W ignore -c \"print('pi-kimi-subagent fix')\"",
+        "python3 -c \"from subprocess import run; run(('echo', 'hi'))\"",
+    ]
+    lines = [
+        {
+            "timestamp": "2026-05-08T10:00:00Z",
+            "message": {
+                "content": [
+                    {"type": "tool_use", "name": "Bash", "input": {"command": cmd}}
+                ]
+            },
+        }
+        for cmd in commands + benign
+    ]
+    session.write_text(
+        "\n".join(json.dumps(line) for line in lines) + "\n", encoding="utf-8"
+    )
+    assert [h["command"] for h in mod.parse_bypasses_claude(session)] == commands
+
+
 def test_python_bare_import_exec_helpers_are_detected(tmp_path: Path) -> None:
     root = Path(__file__).resolve().parents[2]
     mod = load_module(root / "scripts" / "detect_bypass.py")
