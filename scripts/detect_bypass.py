@@ -762,12 +762,20 @@ def unwrap_python_exec(text: str) -> str:
                 },
             }[im.group(1)]
             for part in im.group(2).strip().strip("()").split(","):
-                part = part.strip()
+                part = part.split("#", 1)[0].strip()
                 if not part:
                     continue
-                orig, _, alias = part.partition(" as ")
-                orig = orig.strip().split()[0].strip("()")
-                alias = alias.strip().split()[0] if alias.strip() else orig
+                if part == "*":
+                    orig, alias = "*", ""
+                else:
+                    pm = re.match(
+                        r"([A-Za-z_][A-Za-z0-9_]*)(?:\s+as\s+([A-Za-z_][A-Za-z0-9_]*))?\s*$",
+                        part,
+                    )
+                    if not pm:
+                        continue
+                    orig = pm.group(1)
+                    alias = pm.group(2) or orig
                 if orig == "*":
                     if im.group(1) == "os":
                         bare += [
