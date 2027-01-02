@@ -821,10 +821,23 @@ def unwrap_herestring(text: str) -> str:
 
 def _split_env_script_words(script: str) -> list[str]:
     """Split an env -S script into words the way env(1) does (no shell operators)."""
+    escapes = {
+        "t": "\t",
+        "n": "\n",
+        "v": "\v",
+        "f": "\f",
+        "r": "\r",
+        "\\": "\\",
+        "#": "#",
+        "$": "$",
+        '"': '"',
+        "'": "'",
+    }
     words: list[str] = []
     i = 0
     n = len(script)
-    while i < n:
+    stopped = False
+    while i < n and not stopped:
         while i < n and script[i].isspace():
             i += 1
         if i >= n:
@@ -838,9 +851,13 @@ def _split_env_script_words(script: str) -> list[str]:
                 if quote == '"' and ch == "\\":
                     i += 1
                     if i < n:
-                        if script[i] not in '\n':
-                            chars.append(script[i])
+                        esc = script[i]
+                        if esc != "\n":
+                            chars.append(
+                                " " if esc == "_" else escapes.get(esc, esc)
+                            )
                         i += 1
+                    started = True
                     continue
                 if ch == quote:
                     quote = None
@@ -855,11 +872,19 @@ def _split_env_script_words(script: str) -> list[str]:
                 i += 1
                 continue
             if ch == "\\":
-                started = True
                 i += 1
                 if i < n:
-                    if script[i] != "\n":
-                        chars.append(script[i])
+                    esc = script[i]
+                    if esc == "_":
+                        i += 1
+                        break
+                    if esc == "c":
+                        i += 1
+                        stopped = True
+                        break
+                    started = True
+                    if esc != "\n":
+                        chars.append(escapes.get(esc, esc))
                     i += 1
                 continue
             if ch.isspace():
