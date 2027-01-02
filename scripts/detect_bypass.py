@@ -52,8 +52,9 @@ _ASSIGNMENT = r"[A-Za-z_][A-Za-z0-9_]*=(?:" + _SH_WORD_PIECE + r")*"
 _SHELL_ARG = r'"(?:\\.|[^"\\])*"|\'[^\']*\''
 _SUDO_PREFIX = (
     r"(?:[^\s;&|()\"']*/)?sudo(?>(?:\s+-u\s+[^\s;&|()]+|\s+--user(?:=[^\s;&|()]+|\s+[^\s;&|()]+)"
+    r"|\s+--(?=\s)"
     r"|\s+(?:-[A-Za-z][A-Za-z0-9]*|--[A-Za-z][A-Za-z0-9-]*)"
-    r"(?:[=][^\s;&|()]+|\s+(?!-)(?!pi-kimi-subagent\b)[^\s;&|()]+)?)*)\s+"
+    r"(?:[=][^\s;&|()]+|\s+(?!-)(?!(?:pi-kimi-subagent\b|pi(?=\s+--provider)))[^\s;&|()]+)?)*)\s+"
 )
 _TIMEOUT_PREFIX = (
     r"(?:[^\s;&|()\"']*/)?timeout(?>(?:\s+-[^\s;&|()]+(?:\s+(?!pi-kimi-subagent\b)[^\s;&|()]+)?"
@@ -74,12 +75,12 @@ _ENV_OPT = (
 _ENV_ASSIGN = r"(?:" + _ASSIGNMENT + r"|(?!--)(?:" + _SH_WORD_PIECE + r")*=(?:" + _SH_WORD_PIECE + r")*)"
 _WRAP_START = (
     r"(?:" + _SUDO_PREFIX +     r"|(?:[^\s;&|()\"']*/)?env"
-    r"(?>\s+" + _ENV_OPT + r"){0,4}"
+    r"(?>\s+" + _ENV_OPT + r")*"
     r"(?:\s+--(?=\s))?"
-    r"(?:\s+" + _ENV_ASSIGN + r"){0,4}\s+"
+    r"(?:\s+" + _ENV_ASSIGN + r")*\s+"
     r"|(?:[^\s;&|()\"']*/)?(?:nice|nohup|setsid|stdbuf|ionice)"
-    r"(?>\s+(?:-[^\s;&|()]+|" + _ASSIGNMENT + r"|[0-9][0-9.]*[sm]?)){0,4}\s+"
-    r"|(?:[^\s;&|()\"']*/)?xargs(?>\s+(?:[^\s;&|()\"']*/)?(?:sudo|env|nice|nohup|setsid|stdbuf|ionice|xargs|timeout|taskset)\b|\s+-[^\s;&|()]+|\s+" + _ASSIGNMENT + r"){0,4}\s+"
+    r"(?>\s+(?:-[^\s;&|()]+|" + _ASSIGNMENT + r"|[0-9][0-9.]*[sm]?))*\s+"
+    r"|(?:[^\s;&|()\"']*/)?xargs(?>\s+(?:[^\s;&|()\"']*/)?(?:sudo|env|nice|nohup|setsid|stdbuf|ionice|xargs|timeout|taskset)\b|\s+-[^\s;&|()]+|\s+" + _ASSIGNMENT + r")*\s+"
     r"|" + _TIMEOUT_PREFIX + r"|" + _TASKSET_PREFIX
     + r"|(?:eval|exec(?:\s+-[A-Za-z]+(?:\s+[^\s;&|()]+)?)*|command(?:\s+(?!-v\b|-V\b)-[A-Za-z]+(?:\s+[^\s;&|()]+)?)*)\s+"
     + r"|(?:time|!|then|do|else|elif|if|while|until|\{)\s+"
@@ -749,7 +750,7 @@ def unwrap_python_exec(text: str) -> str:
     pattern = re.compile(
         r"(?P<prefix>^|&&\s*|\|\|\s*|;\s*|\|\s*|\n\s*)"
         + _CMD_WRAP_PREFIX
-        + r"(?:[^\s;&|()]*/)?python3?(?:\.\d+)?\s+(?:-[A-Za-z]+\s+)*-c\s+(" + _SHELL_ARG + r"|[^\s;&|()]+)"
+        + r"(?:[^\s;&|()]*/)?python3?(?:\.\d+)?\s+(?:-[WX]\s+[^\s;&|()]+\s+|-[A-Za-z]+\s+)*-[bBdEiIOPqsStuvxR]*c\s+(" + _SHELL_ARG + r"|[^\s;&|()]+)"
     )
     for m in pattern.finditer(text):
         if m.start() < pos:
@@ -762,20 +763,78 @@ def unwrap_python_exec(text: str) -> str:
         else:
             body = arg
         string_spans = _python_string_spans(body)
-        lits: list[str] = []
-        for lm in re.finditer(
-            r"(?:os\.system|os\.popen|popen|subprocess\.(?:run|call|check_output|check_call|Popen|getoutput|getstatusoutput)"
-            r"|os\.exec\w*|eval|exec|commands\.getoutput|\.system)\s*\(\s*(\[)?\s*(?:[rRbBuUfF]{1,2})?(['\"])(.*?)\2",
-            body,
-            re.DOTALL,
+        # Bare helpers (`from os import system; system(...)`) only count when
+        # the name is actually imported in this body, not inside a literal.
+        bare: list[str] = []
+        for im in re.finditer(
+            r"\bfrom\s+(os|subprocess)\s+import\s+(\([^)]*\)|[^\n;]+)", body
         ):
+            if any(a <= im.start() < b for a, b in string_spans):
+                continue
+            module_names = {
+                "os": {"system", "popen"},
+                "subprocess": {
+                    "run",
+                    "call",
+                    "check_output",
+                    "check_call",
+                    "Popen",
+                    "getoutput",
+                    "getstatusoutput",
+                },
+            }[im.group(1)]
+            for part in im.group(2).strip().strip("()").split(","):
+                part = part.split("#", 1)[0].strip()
+                if not part:
+                    continue
+                if part == "*":
+                    orig, alias = "*", ""
+                else:
+                    pm = re.match(
+                        r"([A-Za-z_][A-Za-z0-9_]*)(?:\s+as\s+([A-Za-z_][A-Za-z0-9_]*))?\s*$",
+                        part,
+                    )
+                    if not pm:
+                        continue
+                    orig = pm.group(1)
+                    alias = pm.group(2) or orig
+                if orig == "*":
+                    if im.group(1) == "os":
+                        bare += [
+                            "system",
+                            "popen",
+                            "execl",
+                            "execle",
+                            "execlp",
+                            "execlpe",
+                            "execv",
+                            "execve",
+                            "execvp",
+                            "execvpe",
+                        ]
+                    else:
+                        bare += sorted(module_names)
+                elif orig in module_names or (
+                    im.group(1) == "os" and orig.startswith("exec")
+                ):
+                    bare.append(alias)
+        bare_re = "|".join(re.escape(n) for n in dict.fromkeys(bare))
+        helper_re = (
+            r"(?:os\.system|os\.popen|popen|subprocess\.(?:run|call|check_output|check_call|Popen|getoutput|getstatusoutput)"
+            r"|os\.exec\w*|eval|exec|commands\.getoutput|\.system"
+            + (r"|(?<![\w.])(?:" + bare_re + r")" if bare_re else "")
+            + r")\s*\(\s*([\[(])?\s*(?:[rRbBuUfF]{1,2})?(['\"])(.*?)\2"
+        )
+        lits: list[str] = []
+        for lm in re.finditer(helper_re, body, re.DOTALL):
             if any(a <= lm.start() < b for a, b in string_spans):
                 continue
             lit = lm.group(3)
             quotes = [lm.group(2)]
             tail = body[lm.end() :]
             if lm.group(1):
-                strings = re.findall(r"(['\"])(.*?)\1", tail.split("]", 1)[0], re.DOTALL)
+                close = ")" if lm.group(1) == "(" else "]"
+                strings = re.findall(r"(['\"])(.*?)\1", tail.split(close, 1)[0], re.DOTALL)
                 lit = " ".join([lit] + [s for _, s in strings])
                 quotes += [q for q, _ in strings]
             else:
@@ -951,8 +1010,10 @@ def unwrap_env_script(text: str) -> str:
         r"(?<![^\s;&|()\"'])(?:[^\s;&|()\"']*/)?env(?![A-Za-z0-9_.-])"
     )
     spans = _quoted_spans(text)
+    pieces: list[str] = []
+    done = 0
     for env_match in env_re.finditer(text):
-        if any(a <= env_match.start() < b for a, b in spans):
+        if env_match.start() < done or any(a <= env_match.start() < b for a, b in spans):
             continue
         pos = env_match.end()
         found: tuple[str, int, int, str] | None = None
@@ -1044,14 +1105,13 @@ def unwrap_env_script(text: str) -> str:
         pre = text[env_match.start() : start].rstrip()
         if flags:
             pre = pre + " -" + flags if pre else "-" + flags
-        result = (
-            text[: env_match.start()]
-            + pre
-            + (" " + inner if inner else "")
-            + text[end:]
-        )
-        return result
-    return text
+        pieces.append(text[done : env_match.start()])
+        pieces.append(pre + (" " + inner if inner else ""))
+        done = end
+    if not pieces:
+        return text
+    pieces.append(text[done:])
+    return "".join(pieces)
 
 def unwrap_procsub(text: str) -> str:
     """Lift literals generated inside `<(...)` fed to a shell interpreter."""
