@@ -1214,3 +1214,32 @@ def test_sudo_noarg_flags_do_not_eat_kimi_binary(command: str) -> None:
     root = Path(__file__).resolve().parents[2]
     mod = load_module(root / "scripts" / "detect_bypass.py")
     assert mod.kimi_invocation(command)
+
+
+def test_sudo_end_of_options_does_not_hide_kimi(tmp_path: Path) -> None:
+    root = Path(__file__).resolve().parents[2]
+    mod = load_module(root / "scripts" / "detect_bypass.py")
+    session = tmp_path / "session.jsonl"
+    commands = [
+        "sudo -- pi-kimi-subagent fix",
+        "sudo -n -- pi --provider kimi-coding fix",
+    ]
+    benign = [
+        "sudo -- pi-kimi-subagent --help",
+        "sudo -- pi --provider kimi-coding --help",
+    ]
+    lines = [
+        {
+            "timestamp": "2026-05-08T10:00:00Z",
+            "message": {
+                "content": [
+                    {"type": "tool_use", "name": "Bash", "input": {"command": cmd}}
+                ]
+            },
+        }
+        for cmd in commands + benign
+    ]
+    session.write_text(
+        "\n".join(json.dumps(line) for line in lines) + "\n", encoding="utf-8"
+    )
+    assert [h["command"] for h in mod.parse_bypasses_claude(session)] == commands
