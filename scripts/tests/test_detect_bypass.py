@@ -1332,3 +1332,16 @@ def test_sudo_end_of_options_does_not_hide_kimi(tmp_path: Path) -> None:
         "\n".join(json.dumps(line) for line in lines) + "\n", encoding="utf-8"
     )
     assert [h["command"] for h in mod.parse_bypasses_claude(session)] == commands
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "echo fix | xargs -n 1 pi-kimi-subagent",
+        "echo fix | xargs -I {} pi --provider kimi-coding {}",
+    ],
+)
+def test_xargs_option_arguments_do_not_hide_kimi(command: str) -> None:
+    root = Path(__file__).resolve().parents[2]
+    mod = load_module(root / "scripts" / "detect_bypass.py")
+    assert mod.kimi_invocation(command)
