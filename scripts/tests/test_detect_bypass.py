@@ -1199,3 +1199,18 @@ def test_python_bare_import_exec_helpers_are_detected(tmp_path: Path) -> None:
         "\n".join(json.dumps(line) for line in lines) + "\n", encoding="utf-8"
     )
     assert [h["command"] for h in mod.parse_bypasses_claude(session)] == commands
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "sudo -n pi --provider kimi-coding fix",
+        "sudo -E pi-kimi-subagent fix",
+        "sudo -k pi --provider kimi-coding fix",
+        "sudo -u root -n pi --provider kimi-coding fix",
+    ],
+)
+def test_sudo_noarg_flags_do_not_eat_kimi_binary(command: str) -> None:
+    root = Path(__file__).resolve().parents[2]
+    mod = load_module(root / "scripts" / "detect_bypass.py")
+    assert mod.kimi_invocation(command)
