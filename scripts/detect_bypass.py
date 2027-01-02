@@ -95,7 +95,7 @@ _WRAP_START = (
     r"(?:\s+" + _ENV_ASSIGN + r")*\s+"
     r"|(?:[^\s;&|()\"']*/)?(?:nice|nohup|setsid|stdbuf|ionice)"
     r"(?>\s+(?:-[^\s;&|()]+|" + _ASSIGNMENT + r"|[0-9][0-9.]*[sm]?))*\s+"
-    r"|(?:[^\s;&|()\"']*/)?xargs(?>\s+(?:[^\s;&|()\"']*/)?(?:sudo|env|nice|nohup|setsid|stdbuf|ionice|xargs|timeout|taskset)\b|\s+-(?-i:(?:[^\s;&|()]*[aAdEIJLnPs]))\s+(?!-)(?!(?:[^\s;&|()\"']*/)?(?:pi-kimi-subagent\b|pi(?=\s+--provider)))[^\s;&|()]+|\s+--(?:arg-file|delimiter|replace|max-lines|max-args|max-procs|max-chars|process-slot-var)(?:\s+(?!-)(?!(?:[^\s;&|()\"']*/)?(?:pi-kimi-subagent\b|pi(?=\s+--provider)))[^\s;&|()]+)?|\s+-[^\s;&|()]+(?:[=][^\s;&|()]+)?|\s+" + _ASSIGNMENT + r")*\s+"
+    r"|(?:[^\s;&|()\"']*/)?xargs(?>\s+(?:[^\s;&|()\"']*/)?(?:sudo|env|nice|nohup|setsid|stdbuf|ionice|xargs|timeout|taskset)\b|\s+-[^\s;&|()]+(?:[=][^\s;&|()]+|\s+(?!-)(?!(?:[^\s;&|()\"']*/)?(?:pi-kimi-subagent\b|pi(?=\s+--provider)))[^\s;&|()]+)?|\s+-(?-i:(?:[^\s;&|()]*[aAdEIJLnPs]))\s+(?!-)(?!(?:[^\s;&|()\"']*/)?(?:pi-kimi-subagent\b|pi(?=\s+--provider)))[^\s;&|()]+|\s+--(?:arg-file|delimiter|replace|max-lines|max-args|max-procs|max-chars|process-slot-var)(?:=(?:[^\s;&|()]+)?|\s+(?!-)(?!(?:[^\s;&|()\"']*/)?(?:pi-kimi-subagent\b|pi(?=\s+--provider)))[^\s;&|()]+)?|\s+" + _ASSIGNMENT + r")*\s+"
     r"|(?:[^\s;&|()\"']*/)?coproc(?:\s+(?:-[^\s;&|()]+|" + _ASSIGNMENT + r"|" + _COPROC_NAME + r"))?\s+"
     r"|" + _TIMEOUT_PREFIX + r"|" + _TASKSET_PREFIX
     + r"|(?:eval|exec(?:\s+-[A-Za-z]+(?:\s+[^\s;&|()]+)?)*|command(?:\s+(?!-v\b|-V\b)-[A-Za-z]+(?:\s+[^\s;&|()]+)?)*)\s+"
@@ -1206,6 +1206,36 @@ def _producer_stdin_text(seg: str) -> str | None:
     return _printf_stdin_text(args)
 
 
+def _stdin_redirected_away(seg: str) -> bool:
+    i = 0
+    while i < len(seg):
+        match = _REDIRECT_RE.match(seg, i)
+        if not match:
+            i += 1
+            continue
+        op = match.group(0)
+        j = match.end()
+        fd = re.match(r"^(?:\d+|\{[A-Za-z_][A-Za-z0-9_]*\})?", op)
+        fdnum = fd.group(0) if fd else ""
+        op2 = re.sub(r"^(?:\d+|\{[A-Za-z_][A-Za-z0-9_]*\})?", "", op)
+        if op2 in ("<", "<&", "<>", "<<", "<<-") and fdnum in ("", "0"):
+            k = j
+            while k < len(seg) and seg[k] in " \t":
+                k += 1
+            if seg.startswith("<(", k) or (op2 == "<" and seg.startswith("(", k)):
+                i = j
+                continue
+            if op2 == "<&":
+                t = re.match(r"[^\s;&|()]+", seg[k:])
+                tn = t.group(0) if t else ""
+                if tn in ("0", ""):
+                    i = j
+                    continue
+            return True
+        i = j if j > i else i + 1
+    return False
+
+
 def unwrap_pipe_shell(text: str) -> str:
     """Lift commands piped into a shell interpreter from echo/printf producers."""
     for _ in range(5):
@@ -1223,6 +1253,8 @@ def unwrap_pipe_shell(text: str) -> str:
             idx = _chain_outside_quotes(tail)
             right_end = right_start + (idx if idx >= 0 else len(tail))
             right_words = _canonical_command_words(text[right_start:right_end])
+            if _stdin_redirected_away(text[right_start:right_end]):
+                continue
             if not _shell_reads_stdin(right_words):
                 continue
             left_start = _prev_chain_index(text, pos) + 1
