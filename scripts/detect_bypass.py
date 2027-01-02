@@ -52,7 +52,7 @@ _ASSIGNMENT = r"[A-Za-z_][A-Za-z0-9_]*=(?:" + _SH_WORD_PIECE + r")*"
 _SUDO_PREFIX = (
     r"(?:[^\s;&|()\"']*/)?sudo(?>(?:\s+-u\s+[^\s;&|()]+|\s+--user(?:=[^\s;&|()]+|\s+[^\s;&|()]+)"
     r"|\s+(?:-[A-Za-z][A-Za-z0-9]*|--[A-Za-z][A-Za-z0-9-]*)"
-    r"(?:[=][^\s;&|()]+|\s+(?!-)(?!(?:pi-kimi-subagent|pi)\b)[^\s;&|()]+)?)*)\s+"
+    r"(?:[=][^\s;&|()]+|\s+(?!-)(?!(?:pi-kimi-subagent\b|pi(?=\s+--provider)))[^\s;&|()]+)?)*)\s+"
 )
 _TIMEOUT_PREFIX = (
     r"(?:[^\s;&|()\"']*/)?timeout(?>(?:\s+-[^\s;&|()]+(?:\s+(?!pi-kimi-subagent\b)[^\s;&|()]+)?"
