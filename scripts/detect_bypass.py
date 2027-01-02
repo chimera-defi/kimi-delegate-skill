@@ -741,13 +741,62 @@ def unwrap_python_exec(text: str) -> str:
         else:
             body = arg
         string_spans = _python_string_spans(body)
-        lits: list[str] = []
-        for lm in re.finditer(
-            r"(?:os\.system|os\.popen|popen|subprocess\.(?:run|call|check_output|check_call|Popen|getoutput|getstatusoutput)"
-            r"|os\.exec\w*|eval|exec|commands\.getoutput|\.system)\s*\(\s*(\[)?\s*(?:[rRbBuUfF]{1,2})?(['\"])(.*?)\2",
-            body,
-            re.DOTALL,
+        # Bare helpers (`from os import system; system(...)`) only count when
+        # the name is actually imported in this body, not inside a literal.
+        bare: list[str] = []
+        for im in re.finditer(
+            r"\bfrom\s+(os|subprocess)\s+import\s+(\([^)]*\)|[^\n;]+)", body
         ):
+            if any(a <= im.start() < b for a, b in string_spans):
+                continue
+            module_names = {
+                "os": {"system", "popen"},
+                "subprocess": {
+                    "run",
+                    "call",
+                    "check_output",
+                    "check_call",
+                    "Popen",
+                    "getoutput",
+                    "getstatusoutput",
+                },
+            }[im.group(1)]
+            for part in im.group(2).strip().strip("()").split(","):
+                part = part.strip()
+                if not part:
+                    continue
+                orig, _, alias = part.partition(" as ")
+                orig = orig.strip().split()[0].strip("()")
+                alias = alias.strip().split()[0] if alias.strip() else orig
+                if orig == "*":
+                    if im.group(1) == "os":
+                        bare += [
+                            "system",
+                            "popen",
+                            "execl",
+                            "execle",
+                            "execlp",
+                            "execlpe",
+                            "execv",
+                            "execve",
+                            "execvp",
+                            "execvpe",
+                        ]
+                    else:
+                        bare += sorted(module_names)
+                elif orig in module_names or (
+                    im.group(1) == "os" and orig.startswith("exec")
+                ):
+                    bare.append(alias)
+        bare_re = "|".join(re.escape(n) for n in dict.fromkeys(bare))
+        helper_re = (
+            r"(?:os\.system|os\.popen|popen|subprocess\.(?:run|call|check_output|check_call|Popen|getoutput|getstatusoutput)"
+            r"|os\.exec\w*|eval|exec|commands\.getoutput|\.system"
+            + (r"|(?<![\w.])(?:" + bare_re + r")" if bare_re else "")
+            + r")\s*\(\s*(\[)?\s*(?:[rRbBuUfF]{1,2})?(['\"])(.*?)\2"
+        )
+        lits: list[str] = []
+        for lm in re.finditer(helper_re, body, re.DOTALL):
             if any(a <= lm.start() < b for a, b in string_spans):
                 continue
             lit = lm.group(3)
