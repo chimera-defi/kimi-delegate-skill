@@ -806,7 +806,8 @@ def unwrap_env_script(text: str) -> str:
         r"--split-string(?:=(?P<l_att>" + _SHELL_ARG + r"|[^\s;&|()]+)"
         r"|\s+(?P<l_sep>" + _SHELL_ARG + r"|[^\s;&|()]+))"
         r"|-[A-Za-z]*S(?:"
-        r"(?P<s_att>" + _SHELL_ARG + r"|[^\s;&|()=][^\s;&|()]*)"
+        r"=\s*(?P<s_eq>" + _SHELL_ARG + r"|[^\s;&|()]+)"
+        r"|(?P<s_att>" + _SHELL_ARG + r"|[^\s;&|()=][^\s;&|()]*)"
         r"|\s+(?P<s_sep>" + _SHELL_ARG + r"|[^\s;&|()]+))"
         r")",
     )
@@ -820,6 +821,7 @@ def unwrap_env_script(text: str) -> str:
         arg = (
             m.group("l_att")
             or m.group("l_sep")
+            or m.group("s_eq")
             or m.group("s_att")
             or m.group("s_sep")
         )

@@ -363,7 +363,14 @@ def main() -> int:
             handle.write(json.dumps(report, indent=2))
 
     print(json.dumps(report, indent=2))
-    if any(r.get("status") == "git_error" for r in results):
+    unsafe_statuses = {
+        "git_error",
+        "unsafe_symlink_hooks_dir",
+        "unsafe_symlink",
+        "hook_unreadable",
+        "hook_replace_failed",
+    }
+    if any(r.get("status") in unsafe_statuses for r in results):
         return 1
     return 0
 
